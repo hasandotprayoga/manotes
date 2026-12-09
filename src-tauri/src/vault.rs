@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 pub type Key = Zeroizing<[u8; 32]>;
 
 const NONCE_LEN: usize = 12;
+/// Fixed forever: existing vaults store this text encrypted to verify their key.
 const VERIFIER_PLAINTEXT: &[u8] = b"catatan-vault-v1";
 /// Lock automatically after this long without touching a private note.
 pub const AUTO_LOCK_AFTER: Duration = Duration::from_secs(5 * 60);
@@ -134,7 +135,9 @@ pub mod mac {
     use security_framework::passwords::{get_generic_password, set_generic_password};
     use zeroize::Zeroizing;
 
-    const SERVICE: &str = "app.catatan.desktop.vault";
+    const SERVICE: &str = "app.manotes.desktop.vault";
+    /// Name used before the app was renamed to MaNotes.
+    const LEGACY_SERVICE: &str = "app.catatan.desktop.vault";
     const ACCOUNT: &str = "vault-key";
 
     pub fn store_key(key: &Key) -> Result<(), String> {
@@ -142,7 +145,15 @@ pub mod mac {
     }
 
     pub fn load_key() -> Result<Key, String> {
-        let bytes = Zeroizing::new(get_generic_password(SERVICE, ACCOUNT).map_err(|e| e.to_string())?);
+        let bytes = match get_generic_password(SERVICE, ACCOUNT) {
+            Ok(b) => Zeroizing::new(b),
+            Err(_) => {
+                // Copy the key over from the old name (the old item is left as a backup).
+                let b = Zeroizing::new(get_generic_password(LEGACY_SERVICE, ACCOUNT).map_err(|e| e.to_string())?);
+                let _ = set_generic_password(SERVICE, ACCOUNT, &b);
+                b
+            }
+        };
         let arr: [u8; 32] = bytes.as_slice().try_into().map_err(|_| "bad key in Keychain".to_string())?;
         Ok(Zeroizing::new(arr))
     }
@@ -221,11 +232,11 @@ mod tests {
         let key = derive_key("rahasia123", &salt).unwrap();
         assert_eq!(*derive_key("rahasia123", &salt).unwrap(), *key);
         assert_ne!(*generate_key(), *generate_key());
-        let blob = encrypt(&key, b"isi catatan").unwrap();
-        assert_ne!(&blob[NONCE_LEN..], b"isi catatan");
-        assert_eq!(decrypt(&key, &blob).unwrap().as_slice(), b"isi catatan");
+        let blob = encrypt(&key, b"note content").unwrap();
+        assert_ne!(&blob[NONCE_LEN..], b"note content");
+        assert_eq!(decrypt(&key, &blob).unwrap().as_slice(), b"note content");
 
-        let wrong = derive_key("salah", &salt).unwrap();
+        let wrong = derive_key("wrong", &salt).unwrap();
         assert!(decrypt(&wrong, &blob).is_err());
 
         let v = make_verifier(&key).unwrap();

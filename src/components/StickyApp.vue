@@ -50,8 +50,8 @@ const editedLabel = computed(() => {
   const d = new Date(updatedAt.value);
   const today = d.toDateString() === new Date().toDateString();
   return today
-    ? d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+    ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+    : d.toLocaleDateString("en-US", { day: "numeric", month: "short" });
 });
 
 async function load() {
@@ -114,11 +114,11 @@ onBeforeUnmount(() => {
     <!-- Title bar: drag to move -->
     <header data-tauri-drag-region class="flex h-9 shrink-0 items-center gap-1 pr-1.5 pl-7">
       <span data-tauri-drag-region class="min-w-0 flex-1 truncate text-[12px] text-neutral-400">
-        {{ title || "Tanpa judul" }}
+        {{ title || "Untitled" }}
         <span v-if="editedLabel" class="opacity-70"> · {{ editedLabel }}</span>
       </span>
-      <button class="sticky-btn" title="Buka di Catatan" @click="openInMain"><Maximize2 :size="13" /></button>
-      <button class="sticky-btn" title="Tutup sticky" @click="closeSticky"><X :size="15" /></button>
+      <button class="sticky-btn" title="Open in MaNotes" @click="openInMain"><Maximize2 :size="13" /></button>
+      <button class="sticky-btn" title="Close sticky" @click="closeSticky"><X :size="15" /></button>
     </header>
 
     <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">

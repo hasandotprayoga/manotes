@@ -77,7 +77,13 @@ async function removePin() {
   await refreshVault();
 }
 
-const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as const;
+defineExpose({
+  newFolder: async () => {
+    await startAdd();
+  },
+});
+
+const themeLabel = { system: "System", light: "Light", dark: "Dark" } as const;
 </script>
 
 <template>
@@ -87,7 +93,7 @@ const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as
     <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-3">
       <button class="side-item" :class="scope === 'all' && 'side-active'" @click="emit('select', 'all')">
         <Notebook :size="15" class="text-amber-500" />
-        <span class="flex-1 truncate">Semua Catatan</span>
+        <span class="flex-1 truncate">All Notes</span>
         <span class="count">{{ totalCount }}</span>
       </button>
       <button class="side-item" :class="scope === 'stickies' && 'side-active'" @click="emit('select', 'stickies')">
@@ -96,8 +102,8 @@ const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as
       </button>
 
       <div class="mt-4 mb-1 flex items-center justify-between pr-1 pl-2.5">
-        <span class="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Folder</span>
-        <button class="icon-btn" title="Folder baru" @click="startAdd"><FolderPlus :size="14" /></button>
+        <span class="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Folders</span>
+        <button class="icon-btn" title="New folder" @click="startAdd"><FolderPlus :size="14" /></button>
       </div>
 
       <div
@@ -124,7 +130,7 @@ const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as
           <button
             class="hidden size-5 place-items-center rounded group-hover:grid"
             :class="confirmDeleteId === f.id ? 'grid! bg-red-500 text-white' : 'text-neutral-400 hover:text-red-500'"
-            :title="confirmDeleteId === f.id ? 'Klik lagi untuk hapus (catatan tetap aman)' : 'Hapus folder'"
+            :title="confirmDeleteId === f.id ? 'Click again to delete (notes are kept)' : 'Delete folder'"
             @click.stop="askDelete(f, scope)"
           >
             <Check v-if="confirmDeleteId === f.id" :size="12" />
@@ -139,7 +145,7 @@ const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as
         <input
           ref="addInput"
           v-model="newName"
-          placeholder="Nama folder"
+          placeholder="Folder name"
           class="side-input"
           @keydown.enter="commitAdd"
           @keydown.esc="adding = false"
@@ -149,20 +155,20 @@ const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as
       </div>
 
       <p v-if="!folders.length && !adding" class="px-2.5 py-1 text-xs text-neutral-400">
-        Belum ada folder. Klik + untuk membuat.
+        No folders yet. Click + to add one.
       </p>
     </nav>
 
     <div class="flex shrink-0 items-center gap-1 border-t border-black/5 px-2.5 py-2 dark:border-white/5">
-      <button class="side-item flex-1" title="Sticky note baru (⇧⌘N)" @click="emit('newSticky')">
+      <button class="side-item flex-1" title="New sticky note (⇧⌘N)" @click="emit('newSticky')">
         <StickyNote :size="15" />
-        <span>Sticky baru</span>
+        <span>New sticky</span>
       </button>
       <div v-if="vault.exists" class="relative">
         <button
           class="icon-btn size-8!"
           :class="vault.unlocked && 'text-amber-600! dark:text-amber-400!'"
-          :title="vault.unlocked ? 'Catatan privat terbuka' : 'Catatan privat terkunci'"
+          :title="vault.unlocked ? 'Private notes unlocked' : 'Private notes locked'"
           @click="privacyOpen = !privacyOpen"
         >
           <LockOpen v-if="vault.unlocked" :size="15" />
@@ -174,18 +180,18 @@ const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as
           class="absolute bottom-full left-0 z-50 mb-2 w-60 rounded-xl border border-black/10 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-neutral-800"
         >
           <p class="px-2.5 pt-1.5 pb-2 text-[12px] text-neutral-500">
-            Catatan privat {{ vault.unlocked ? "terbuka · terkunci otomatis setelah 5 menit tidak dipakai" : "terkunci" }}
+            Private notes {{ vault.unlocked ? "unlocked · auto-locks after 5 minutes of inactivity" : "locked" }}
           </p>
-          <button v-if="vault.unlocked" class="menu-item" @click="lockNow"><Lock :size="15" /> Kunci sekarang</button>
-          <button v-else class="menu-item" @click="openVault"><LockOpen :size="15" /> Buka catatan privat</button>
+          <button v-if="vault.unlocked" class="menu-item" @click="lockNow"><Lock :size="15" /> Lock now</button>
+          <button v-else class="menu-item" @click="openVault"><LockOpen :size="15" /> Unlock private notes</button>
           <div class="my-1 h-px bg-black/5 dark:bg-white/10" />
-          <button class="menu-item" @click="changePin"><KeyRound :size="15" /> {{ vault.hasPin ? "Ganti PIN" : "Tambah PIN" }}</button>
+          <button class="menu-item" @click="changePin"><KeyRound :size="15" /> {{ vault.hasPin ? "Change PIN" : "Add PIN" }}</button>
           <button v-if="vault.hasPin" class="menu-item" @click="removePin">
-            <FingerprintPattern :size="15" /> Hapus PIN ({{ vault.biometricsAvailable ? "Touch ID saja" : "sandi Mac saja" }})
+            <FingerprintPattern :size="15" /> Remove PIN ({{ vault.biometricsAvailable ? "Touch ID only" : "Mac password only" }})
           </button>
         </div>
       </div>
-      <button class="icon-btn size-8!" :title="`Tema: ${themeLabel[themeMode]}`" @click="cycleTheme">
+      <button class="icon-btn size-8!" :title="`Theme: ${themeLabel[themeMode]}`" @click="cycleTheme">
         <Monitor v-if="themeMode === 'system'" :size="15" />
         <Sun v-else-if="themeMode === 'light'" :size="15" />
         <Moon v-else :size="15" />

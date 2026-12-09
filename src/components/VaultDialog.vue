@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { closeVaultDialog, refreshVault, unlockWithSystem, vault, vaultDialog } from "../lib/vault";
 
 const mode = computed(() => vaultDialog.value?.mode ?? "unlock");
-const systemName = computed(() => (vault.biometricsAvailable ? "Touch ID" : "sandi login Mac"));
+const systemName = computed(() => (vault.biometricsAvailable ? "Touch ID" : "your Mac password"));
 
 // setup: "touch" = Touch ID only, "pin" = Touch ID + PIN
 const method = ref<"touch" | "pin">("touch");
@@ -18,9 +18,9 @@ const pinInput = ref<HTMLInputElement>();
 const needsNewPin = computed(() => mode.value === "set-pin" || (mode.value === "setup" && method.value === "pin"));
 const newPinProblem = computed(() => {
   if (!needsNewPin.value) return "";
-  if (pin.value.length < 4) return "PIN 4–6 angka";
-  if (confirm.value.length && confirm.value !== pin.value) return "PIN tidak sama";
-  if (confirm.value !== pin.value) return "Ulangi PIN";
+  if (pin.value.length < 4) return "PIN must be 4–6 digits";
+  if (confirm.value.length && confirm.value !== pin.value) return "PINs don’t match";
+  if (confirm.value !== pin.value) return "Repeat the PIN";
   return "";
 });
 
@@ -94,17 +94,17 @@ onMounted(async () => {
 
       <!-- First time -->
       <template v-if="mode === 'setup'">
-        <h2 class="text-[17px] font-semibold">Aktifkan catatan privat</h2>
+        <h2 class="text-[17px] font-semibold">Turn on private notes</h2>
         <p class="mt-1 text-[13px] leading-relaxed text-neutral-500">
-          Isi catatan privat dienkripsi. Kuncinya disimpan aman di Keychain Mac ini dan hanya dibuka dengan {{ systemName }}.
+          Private notes are encrypted. The key is kept safely in this Mac’s Keychain and only unlocked with {{ systemName }}.
         </p>
 
         <div class="mt-5 space-y-2">
           <button type="button" class="choice" :class="method === 'touch' && 'choice-on'" @click="method = 'touch'">
             <FingerprintPattern :size="18" class="shrink-0" />
             <span class="flex-1">
-              <span class="block font-medium">{{ vault.biometricsAvailable ? "Touch ID saja" : "Sandi Mac saja" }}</span>
-              <span class="block text-[12px] text-neutral-500">Paling simpel</span>
+              <span class="block font-medium">{{ vault.biometricsAvailable ? "Touch ID only" : "Mac password only" }}</span>
+              <span class="block text-[12px] text-neutral-500">Simplest</span>
             </span>
             <Check v-if="method === 'touch'" :size="16" class="text-amber-500" />
           </button>
@@ -116,8 +116,8 @@ onMounted(async () => {
           >
             <KeyRound :size="18" class="shrink-0" />
             <span class="flex-1">
-              <span class="block font-medium">{{ vault.biometricsAvailable ? "Touch ID + PIN" : "Sandi Mac + PIN" }}</span>
-              <span class="block text-[12px] text-neutral-500">PIN 4–6 angka sebagai cara cepat lainnya</span>
+              <span class="block font-medium">{{ vault.biometricsAvailable ? "Touch ID + PIN" : "Mac password + PIN" }}</span>
+              <span class="block text-[12px] text-neutral-500">A 4–6 digit PIN as another quick way in</span>
             </span>
             <Check v-if="method === 'pin'" :size="16" class="text-amber-500" />
           </button>
@@ -126,15 +126,15 @@ onMounted(async () => {
 
       <!-- Change PIN -->
       <template v-else-if="mode === 'set-pin'">
-        <h2 class="text-[17px] font-semibold">{{ vault.hasPin ? "Ganti PIN" : "Atur PIN" }}</h2>
-        <p class="mt-1 text-[13px] text-neutral-500">PIN 4–6 angka untuk membuka catatan privat.</p>
+        <h2 class="text-[17px] font-semibold">{{ vault.hasPin ? "Change PIN" : "Set a PIN" }}</h2>
+        <p class="mt-1 text-[13px] text-neutral-500">A 4–6 digit PIN to unlock private notes.</p>
       </template>
 
       <!-- Unlock -->
       <template v-else>
-        <h2 class="text-[17px] font-semibold">Buka catatan privat</h2>
+        <h2 class="text-[17px] font-semibold">Unlock private notes</h2>
         <p class="mt-1 text-[13px] text-neutral-500">
-          Gunakan {{ systemName }}{{ vault.hasPin ? " atau PIN" : "" }}.
+          Use {{ systemName }}{{ vault.hasPin ? " or your PIN" : "" }}.
         </p>
         <button
           type="button"
@@ -142,14 +142,14 @@ onMounted(async () => {
           @click="systemUnlock"
         >
           <FingerprintPattern :size="18" class="text-amber-500" />
-          Buka dengan {{ systemName }}
+          Unlock with {{ systemName }}
         </button>
       </template>
 
       <!-- PIN fields -->
       <div v-if="needsNewPin || (mode === 'unlock' && vault.hasPin)" class="mt-4 space-y-2.5">
         <div v-if="mode === 'unlock'" class="flex items-center gap-3 text-[11px] text-neutral-400">
-          <span class="h-px flex-1 bg-black/10 dark:bg-white/10" />atau PIN<span class="h-px flex-1 bg-black/10 dark:bg-white/10" />
+          <span class="h-px flex-1 bg-black/10 dark:bg-white/10" />or PIN<span class="h-px flex-1 bg-black/10 dark:bg-white/10" />
         </div>
         <input
           ref="pinInput"
@@ -158,7 +158,7 @@ onMounted(async () => {
           inputmode="numeric"
           autocomplete="off"
           maxlength="6"
-          :placeholder="mode === 'unlock' ? 'PIN' : 'PIN baru'"
+          :placeholder="mode === 'unlock' ? 'PIN' : 'New PIN'"
           class="pin-field"
           @input="onPin($event, 'pin')"
         />
@@ -169,7 +169,7 @@ onMounted(async () => {
           inputmode="numeric"
           autocomplete="off"
           maxlength="6"
-          placeholder="Ulangi PIN"
+          placeholder="Repeat PIN"
           class="pin-field"
           @input="onPin($event, 'confirm')"
         />
@@ -179,14 +179,14 @@ onMounted(async () => {
       <p v-if="error" class="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-[12.5px] text-red-600 dark:text-red-400">{{ error }}</p>
 
       <div class="mt-6 flex items-center justify-end gap-2">
-        <button type="button" class="btn-secondary" @click="closeVaultDialog(false)">Batal</button>
+        <button type="button" class="btn-secondary" @click="closeVaultDialog(false)">Cancel</button>
         <button
           v-if="mode !== 'unlock' || vault.hasPin"
           type="submit"
           class="btn-primary"
           :disabled="busy || (mode === 'unlock' ? pin.length < 4 : !!newPinProblem)"
         >
-          {{ busy ? "Memproses…" : mode === "setup" ? "Aktifkan" : mode === "set-pin" ? "Simpan PIN" : "Buka" }}
+          {{ busy ? "Working…" : mode === "setup" ? "Turn on" : mode === "set-pin" ? "Save PIN" : "Unlock" }}
         </button>
       </div>
     </form>

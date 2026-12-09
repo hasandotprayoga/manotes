@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    catatan_app_lib::run()
+    manotes_lib::run()
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+  <!-- macOS template image: black + alpha only; the system tints it for light/dark menu bars -->
+  <path d="M12 6 h14 l8 8 v22 a3 3 0 0 1 -3 3 h-19 a3 3 0 0 1 -3 -3 v-27 a3 3 0 0 1 3 -3 z" fill="none" stroke="#000" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M26 6 v6 a2 2 0 0 0 2 2 h6" fill="none" stroke="#000" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="14" y="20" width="12" height="3" rx="1.5" fill="#000"/>
+  <rect x="14" y="27" width="16" height="3" rx="1.5" fill="#000"/>
+</svg>

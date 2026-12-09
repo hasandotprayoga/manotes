@@ -29,7 +29,7 @@ const active = (name: string) => props.editor.isActive(name);
 
 const convertible = BLOCKS.filter((b) => b.convertible);
 const currentBlock = computed(
-  () => [...convertible].reverse().find((b) => b.isActive?.(props.editor))?.label ?? "Teks",
+  () => [...convertible].reverse().find((b) => b.isActive?.(props.editor))?.label ?? "Text",
 );
 
 function turnInto(id: string) {
@@ -85,13 +85,13 @@ function onHide() {
         <input
           ref="linkInput"
           v-model="linkValue"
-          placeholder="Tempel atau ketik link…"
+          placeholder="Paste or type a link…"
           class="w-60 bg-transparent px-1.5 py-1 text-[13px] outline-none select-text"
           @keydown.enter.prevent="applyLink"
           @keydown.esc.prevent="linkOpen = false"
         />
-        <button class="bb" title="Simpan" @click="applyLink"><Check :size="15" /></button>
-        <button class="bb" title="Hapus link" @click="removeLink"><X :size="15" /></button>
+        <button class="bb" title="Save" @click="applyLink"><Check :size="15" /></button>
+        <button class="bb" title="Remove link" @click="removeLink"><X :size="15" /></button>
       </template>
 
       <template v-else>
@@ -100,14 +100,14 @@ function onHide() {
           <ChevronDown :size="13" class="opacity-60" />
         </button>
         <span class="sep" />
-        <button class="bb" :class="active('bold') && 'bb-on'" title="Tebal (⌘B)" @click="chain().toggleBold().run()">
+        <button class="bb" :class="active('bold') && 'bb-on'" title="Bold (⌘B)" @click="chain().toggleBold().run()">
           <span class="text-[14px] font-bold">B</span>
         </button>
-        <button class="bb" :class="active('italic') && 'bb-on'" title="Miring (⌘I)" @click="chain().toggleItalic().run()"><Italic :size="15" /></button>
-        <button class="bb" :class="active('underline') && 'bb-on'" title="Garis bawah (⌘U)" @click="chain().toggleUnderline().run()"><Underline :size="15" /></button>
-        <button class="bb" :class="active('strike') && 'bb-on'" title="Coret (⌘⇧S)" @click="chain().toggleStrike().run()"><Strikethrough :size="15" /></button>
-        <button class="bb" :class="active('code') && 'bb-on'" title="Kode (⌘E)" @click="chain().toggleCode().run()"><Code :size="15" /></button>
-        <button class="bb" :class="active('highlight') && 'bb-on'" title="Stabilo (⌘⇧H)" @click="chain().toggleHighlight().run()"><Highlighter :size="15" /></button>
+        <button class="bb" :class="active('italic') && 'bb-on'" title="Italic (⌘I)" @click="chain().toggleItalic().run()"><Italic :size="15" /></button>
+        <button class="bb" :class="active('underline') && 'bb-on'" title="Underline (⌘U)" @click="chain().toggleUnderline().run()"><Underline :size="15" /></button>
+        <button class="bb" :class="active('strike') && 'bb-on'" title="Strikethrough (⌘⇧S)" @click="chain().toggleStrike().run()"><Strikethrough :size="15" /></button>
+        <button class="bb" :class="active('code') && 'bb-on'" title="Code (⌘E)" @click="chain().toggleCode().run()"><Code :size="15" /></button>
+        <button class="bb" :class="active('highlight') && 'bb-on'" title="Highlight (⌘⇧H)" @click="chain().toggleHighlight().run()"><Highlighter :size="15" /></button>
         <span class="sep" />
         <button class="bb" :class="active('link') && 'bb-on'" title="Link (⌘K)" @click="openLink"><Link :size="15" /></button>
       </template>
@@ -117,7 +117,7 @@ function onHide() {
         v-if="turnIntoOpen && !linkOpen"
         class="absolute top-full left-0 mt-1.5 w-52 rounded-lg border border-black/10 bg-white p-1 shadow-xl shadow-black/10 dark:border-white/10 dark:bg-neutral-800"
       >
-        <div class="px-2 pt-1 pb-1 text-[11px] font-medium text-neutral-400">Ubah ke</div>
+        <div class="px-2 pt-1 pb-1 text-[11px] font-medium text-neutral-400">Turn into</div>
         <button
           v-for="b in convertible"
           :key="b.id"

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Catatan",
+  "productName": "MaNotes",
   "version": "0.1.0",
-  "identifier": "app.catatan.desktop",
+  "identifier": "app.manotes.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Catatan",
+        "title": "MaNotes",
         "width": 1180,
         "height": 760,
         "minWidth": 980,

@@ -426,6 +426,15 @@ pub fn set_vault_pin(conn: &Connection, pin: Option<(&[u8], &[u8])>) -> rusqlite
     Ok(())
 }
 
+/// Most recently edited regular notes, for the menu bar icon.
+pub fn recent_notes(conn: &Connection, limit: usize) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title FROM notes WHERE locked = 0 AND title != '' ORDER BY updated_at DESC LIMIT ?",
+    )?;
+    let rows = stmt.query_map([limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
 pub fn list_folders(conn: &Connection) -> rusqlite::Result<Vec<Folder>> {
     let mut stmt = conn.prepare(
         "SELECT f.id, f.name, (SELECT COUNT(*) FROM notes n WHERE n.folder_id = f.id)
@@ -459,7 +468,7 @@ mod tests {
     use super::*;
 
     fn mem() -> Connection {
-        let dir = std::env::temp_dir().join(format!("catatan-test-{}.db", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("manotes-test-{}.db", uuid::Uuid::new_v4()));
         open(&dir).unwrap()
     }
 

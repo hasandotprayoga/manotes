@@ -36,10 +36,10 @@ export function editorExtensions(placeholder: string, opts: { blockEditor?: bool
       includeChildren: true,
       placeholder: opts.blockEditor
         ? ({ node, pos }) => {
-            if (pos === 0) return "Tanpa judul";
-            if (node.type.name === "detailsSummary") return "Judul toggle";
-            if (node.type.name === "heading") return `Judul ${node.attrs.level}`;
-            return "Ketik '/' untuk perintah…";
+            if (pos === 0) return "Untitled";
+            if (node.type.name === "detailsSummary") return "Toggle";
+            if (node.type.name === "heading") return `Heading ${node.attrs.level}`;
+            return "Type '/' for commands…";
           }
         : placeholder,
     }),

@@ -16,8 +16,8 @@ const pinned = computed(() => props.notes.filter((n) => n.pinned));
 const others = computed(() => props.notes.filter((n) => !n.pinned));
 const groups = computed(() =>
   [
-    { key: "pinned", label: "Disematkan", items: pinned.value },
-    { key: "others", label: pinned.value.length ? "Catatan" : "", items: others.value },
+    { key: "pinned", label: "Pinned", items: pinned.value },
+    { key: "others", label: pinned.value.length ? "Notes" : "", items: others.value },
   ].filter((g) => g.items.length),
 );
 </script>
@@ -33,7 +33,7 @@ const groups = computed(() =>
       <span data-tauri-drag-region class="text-xs text-neutral-400 tabular-nums">{{ notes.length }}</span>
       <button
         class="grid size-7 place-items-center rounded-md text-neutral-500 hover:bg-black/5 hover:text-neutral-900 dark:hover:bg-white/10 dark:hover:text-white"
-        title="Catatan baru (⌘N)"
+        title="New note (⌘N)"
         @click="emit('create')"
       >
         <SquarePen :size="16" />
@@ -48,7 +48,7 @@ const groups = computed(() =>
         <input
           ref="searchInput"
           v-model="query"
-          placeholder="Cari catatan (⌘F)"
+          placeholder="Search notes (⌘F)"
           class="min-w-0 flex-1 bg-transparent text-[13px] text-neutral-900 outline-none select-text placeholder:text-neutral-400 dark:text-neutral-100"
           @keydown.esc="query = ''"
         />
@@ -77,13 +77,13 @@ const groups = computed(() =>
           <div class="flex items-center gap-1.5">
             <Lock v-if="n.locked" :size="12" class="shrink-0 text-amber-500" />
             <span class="flex-1 truncate font-semibold" :class="!n.title && 'text-neutral-400'">
-              {{ n.title || (n.locked ? "Catatan terkunci" : "Catatan baru") }}
+              {{ n.title || (n.locked ? "Locked note" : "New note") }}
             </span>
-            <span v-if="n.sticky" class="size-2 shrink-0 rounded-full" :class="stickyDot[n.stickyColor]" title="Terbuka sebagai sticky" />
+            <span v-if="n.sticky" class="size-2 shrink-0 rounded-full" :class="stickyDot[n.stickyColor]" title="Open as a sticky" />
           </div>
           <div class="mt-0.5 flex gap-2 text-[12px]">
             <span class="shrink-0 text-neutral-500 tabular-nums dark:text-neutral-400">{{ formatDate(n.updatedAt) }}</span>
-            <span class="truncate text-neutral-400 dark:text-neutral-500">{{ n.locked && !n.title ? "Privat" : n.snippet || "Tidak ada teks tambahan" }}</span>
+            <span class="truncate text-neutral-400 dark:text-neutral-500">{{ n.locked && !n.title ? "Private" : n.snippet || "No additional text" }}</span>
           </div>
         </button>
       </template>
@@ -92,10 +92,10 @@ const groups = computed(() =>
         <StickyNote v-if="!query" :size="28" class="opacity-50" />
         <Search v-else :size="28" class="opacity-50" />
         <p class="text-[13px]">
-          {{ query ? `Tidak ada catatan yang cocok dengan “${query}”.` : "Belum ada catatan di sini." }}
+          {{ query ? `No notes match “${query}”.` : "No notes here yet." }}
         </p>
         <button v-if="!query" class="mt-1 text-[13px] font-medium text-amber-600 hover:underline dark:text-amber-400" @click="emit('create')">
-          Buat catatan
+          New note
         </button>
       </div>
     </div>

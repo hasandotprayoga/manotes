@@ -89,6 +89,9 @@ export const onNoteChanged = (cb: (e: NoteChanged) => void): Promise<UnlistenFn>
 export const onFoldersChanged = (cb: () => void): Promise<UnlistenFn> => listen("folders-changed", () => cb());
 export const onVaultChanged = (cb: (unlocked: boolean) => void): Promise<UnlistenFn> =>
   listen<{ unlocked: boolean }>("vault-changed", (e) => cb(e.payload.unlocked));
+/** Commands chosen from the app menu or the menu bar icon. */
+export const onMenuAction = (cb: (action: string) => void): Promise<UnlistenFn> =>
+  listen<string>("menu-action", (e) => cb(e.payload));
 export const onOpenNote = (cb: (id: string) => void): Promise<UnlistenFn> =>
   listen<string>("open-note", (e) => cb(e.payload));
 
@@ -102,10 +105,10 @@ export function formatDate(ms: number): string {
   const d = new Date(ms);
   const now = new Date();
   const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  if (sameDay) return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (d.toDateString() === yesterday.toDateString()) return "Kemarin";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
   const sameYear = d.getFullYear() === now.getFullYear();
-  return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
+  return d.toLocaleDateString("en-US", { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
 }

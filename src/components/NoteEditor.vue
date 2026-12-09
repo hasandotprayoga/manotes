@@ -175,12 +175,24 @@ onBeforeUnmount(() => {
   editor.value?.destroy();
 });
 
+async function deleteFromMenu() {
+  // First press shows the "Delete?" confirm button, just like clicking the trash icon.
+  await remove();
+}
+
+defineExpose({
+  togglePin,
+  togglePrivate,
+  toggleSticky: () => (note.value?.locked ? undefined : toggleSticky()),
+  remove: deleteFromMenu,
+});
+
 const editedLabel = (ms: number) => {
   const d = new Date(ms);
   const today = d.toDateString() === new Date().toDateString();
   return today
-    ? `Diedit ${d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`
-    : `Diedit ${d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}`;
+    ? `Edited ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`
+    : `Edited ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
 };
 </script>
 
@@ -197,7 +209,7 @@ const editedLabel = (ms: number) => {
           <FolderIcon v-if="folderName" :size="13" class="shrink-0 opacity-70" />
           <span v-if="folderName" class="truncate">{{ folderName }}</span>
           <span v-if="folderName" class="opacity-40">/</span>
-          <span class="truncate text-neutral-700 dark:text-neutral-300">{{ sealed ? "Catatan terkunci" : note.title || "Tanpa judul" }}</span>
+          <span class="truncate text-neutral-700 dark:text-neutral-300">{{ sealed ? "Locked note" : note.title || "Untitled" }}</span>
         </template>
       </div>
 
@@ -206,13 +218,13 @@ const editedLabel = (ms: number) => {
         <select
           :value="note.folderId ?? ''"
           class="mr-1 h-7 max-w-36 cursor-default truncate rounded-md bg-transparent px-1.5 text-[12px] text-neutral-500 outline-none hover:bg-black/5 dark:hover:bg-white/10"
-          title="Pindahkan ke folder"
+          title="Move to folder"
           @change="changeFolder"
         >
-          <option value="">Tanpa folder</option>
+          <option value="">No folder</option>
           <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
         </select>
-        <button class="tb" :class="note.pinned && 'tb-on'" :title="note.pinned ? 'Lepas sematan' : 'Sematkan'" @click="togglePin">
+        <button class="tb" :class="note.pinned && 'tb-on'" :title="note.pinned ? 'Unpin' : 'Pin'" @click="togglePin">
           <PinOff v-if="note.pinned" :size="15" />
           <Pin v-else :size="15" />
         </button>
@@ -220,7 +232,7 @@ const editedLabel = (ms: number) => {
           class="tb"
           :class="note.locked && 'tb-on'"
           :disabled="busyPrivate"
-          :title="note.locked ? 'Jadikan catatan biasa (hapus kunci)' : 'Kunci & enkripsi catatan ini'"
+          :title="note.locked ? 'Make this a regular note (remove lock)' : 'Lock & encrypt this note'"
           @click="togglePrivate"
         >
           <Lock v-if="note.locked" :size="15" />
@@ -230,7 +242,7 @@ const editedLabel = (ms: number) => {
           v-if="!note.locked"
           class="tb"
           :class="note.sticky && 'tb-on'"
-          :title="note.sticky ? 'Tutup sticky' : 'Tempel sebagai sticky di desktop'"
+          :title="note.sticky ? 'Close sticky' : 'Pin to desktop as a sticky'"
           @click="toggleSticky"
         >
           <StickyNote :size="15" />
@@ -238,10 +250,10 @@ const editedLabel = (ms: number) => {
         <button
           class="tb"
           :class="confirmDelete ? 'w-auto! bg-red-500! px-2 text-white!' : 'hover:text-red-500!'"
-          :title="confirmDelete ? 'Klik lagi untuk menghapus' : 'Hapus catatan'"
+          :title="confirmDelete ? 'Click again to delete' : 'Delete note'"
           @click="remove"
         >
-          <template v-if="confirmDelete"><Check :size="14" /><span class="ml-1 text-[12px] font-medium">Hapus?</span></template>
+          <template v-if="confirmDelete"><Check :size="14" /><span class="ml-1 text-[12px] font-medium">Delete?</span></template>
           <Trash v-else :size="15" />
         </button>
       </template>
@@ -252,11 +264,11 @@ const editedLabel = (ms: number) => {
       <div class="grid size-16 place-items-center rounded-2xl bg-amber-400/15 text-amber-600 dark:text-amber-400">
         <LockKeyhole :size="30" />
       </div>
-      <h2 class="mt-1 text-[17px] font-semibold">Catatan ini terkunci</h2>
-      <p class="max-w-72 text-[13px] text-neutral-500">Isinya dienkripsi. Buka dengan {{ vault.biometricsAvailable ? "Touch ID" : "sandi Mac" }}{{ vault.hasPin ? " atau PIN" : "" }}.</p>
+      <h2 class="mt-1 text-[17px] font-semibold">This note is locked</h2>
+      <p class="max-w-72 text-[13px] text-neutral-500">Its content is encrypted. Unlock with {{ vault.biometricsAvailable ? "Touch ID" : "your Mac password" }}{{ vault.hasPin ? " or your PIN" : "" }}.</p>
       <button class="mt-2 inline-flex h-9 items-center gap-2 rounded-lg bg-amber-500 px-4 text-[13px] font-medium text-white hover:bg-amber-600" @click="unlock">
         <FingerprintPattern :size="16" />
-        Buka catatan
+        Unlock note
       </button>
     </div>
 

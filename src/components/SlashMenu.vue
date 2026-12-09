@@ -49,7 +49,7 @@ defineExpose({ onKeyDown });
     class="z-50 max-h-80 w-72 overflow-y-auto rounded-xl border border-black/10 bg-white p-1.5 shadow-xl shadow-black/10 select-none dark:border-white/10 dark:bg-neutral-800 dark:shadow-black/40"
   >
     <template v-if="items.length">
-      <div class="px-2 pt-1 pb-1.5 text-[11px] font-medium text-neutral-400">Blok dasar</div>
+      <div class="px-2 pt-1 pb-1.5 text-[11px] font-medium text-neutral-400">Basic blocks</div>
       <button
         v-for="(item, i) in items"
         :key="item.id"
@@ -69,6 +69,6 @@ defineExpose({ onKeyDown });
         <span v-if="item.shortcut" class="shrink-0 font-mono text-[11px] text-neutral-400">{{ item.shortcut }}</span>
       </button>
     </template>
-    <p v-else class="px-2 py-2 text-[13px] text-neutral-400">Tidak ada blok yang cocok</p>
+    <p v-else class="px-2 py-2 text-[13px] text-neutral-400">No matching blocks</p>
   </div>
 </template>

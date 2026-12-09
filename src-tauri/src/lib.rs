@@ -1,4 +1,5 @@
 mod db;
+mod menu;
 mod private;
 mod vault;
 
@@ -39,6 +40,7 @@ pub(crate) fn notify(app: &AppHandle, id: &str, origin: &str, deleted: bool) {
         "note-changed",
         NoteChanged { id: id.to_string(), origin: origin.to_string(), deleted },
     );
+    menu::refresh_tray(app);
 }
 
 fn notify_folders(app: &AppHandle) {
@@ -61,7 +63,7 @@ fn open_sticky_window(app: &AppHandle, id: &str) -> CmdResult<()> {
     };
 
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-        .title("Sticky")
+        .title("MaNotes Sticky")
         .inner_size(bounds.w, bounds.h)
         .min_inner_size(280.0, 220.0)
         .decorations(false)
@@ -163,7 +165,7 @@ fn update_note(
         if db::is_locked(&conn, &id).map_err(err)? {
             // Private note: only ever written encrypted.
             let mut session = state.vault.lock().map_err(err)?;
-            let key = session.key().ok_or("Catatan privat sedang terkunci")?;
+            let key = session.key().ok_or("Private notes are locked")?;
             let payload = db::PrivatePayload { title, content, plain };
             let cipher = private::seal(key, &payload)?;
             db::update_locked_note(&conn, &id, &cipher).map_err(err)?;
@@ -221,7 +223,7 @@ async fn set_sticky(app: AppHandle, window: Window, state: State<'_, AppState>, 
     {
         let conn = state.db.lock().map_err(err)?;
         if sticky && db::is_locked(&conn, &id).map_err(err)? {
-            return Err("Catatan privat tidak bisa dijadikan sticky".into());
+            return Err("Private notes can’t be stickies".into());
         }
         db::set_flag(&conn, &id, "sticky", sticky).map_err(err)?;
     }
@@ -235,13 +237,19 @@ async fn set_sticky(app: AppHandle, window: Window, state: State<'_, AppState>, 
 }
 
 #[tauri::command]
-async fn new_sticky(app: AppHandle, window: Window, state: State<'_, AppState>) -> CmdResult<String> {
+async fn new_sticky(app: AppHandle) -> CmdResult<String> {
+    create_sticky(&app)
+}
+
+/// Create an empty note and open it as a floating sticky.
+pub(crate) fn create_sticky(app: &AppHandle) -> CmdResult<String> {
     let id = {
+        let state = app.state::<AppState>();
         let conn = state.db.lock().map_err(err)?;
         db::create_note(&conn, None, true).map_err(err)?
     };
-    open_sticky_window(&app, &id)?;
-    notify(&app, &id, window.label(), false);
+    open_sticky_window(app, &id)?;
+    notify(app, &id, "", false);
     Ok(id)
 }
 
@@ -318,6 +326,30 @@ fn delete_folder(app: AppHandle, state: State<AppState>, id: String) -> CmdResul
     Ok(())
 }
 
+/// The app used to be called "Catatan" (id `app.catatan.desktop`). On first run
+/// under the new name, copy its database over. The old folder is left untouched
+/// as a backup.
+fn copy_legacy_data(dir: &std::path::Path, db_path: &std::path::Path) {
+    if db_path.exists() {
+        return;
+    }
+    let Some(legacy_dir) = dir.parent().map(|p| p.join("app.catatan.desktop")) else { return };
+    let legacy_db = legacy_dir.join("catatan.db");
+    if !legacy_db.exists() {
+        return;
+    }
+    // The WAL holds recent writes; it must travel with the main file under the matching name.
+    let wal = legacy_dir.join("catatan.db-wal");
+    let new_wal = db_path.with_file_name("manotes.db-wal");
+    let copied = std::fs::copy(&legacy_db, db_path)
+        .and_then(|_| if wal.exists() { std::fs::copy(&wal, &new_wal).map(|_| ()) } else { Ok(()) });
+    if copied.is_err() {
+        // Never start half-migrated: fall back to an empty database rather than a broken one.
+        let _ = std::fs::remove_file(db_path);
+        let _ = std::fs::remove_file(&new_wal);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -325,17 +357,22 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let conn = db::open(&dir.join("catatan.db"))?;
+            let db_path = dir.join("manotes.db");
+            copy_legacy_data(&dir, &db_path);
+            let conn = db::open(&db_path)?;
             let stickies = db::open_sticky_ids(&conn)?;
             app.manage(AppState { db: Mutex::new(conn), vault: Mutex::new(vault::Session::default()) });
             private::start_auto_lock(app.handle().clone());
 
             let handle = app.handle().clone();
+            app.set_menu(menu::build_app_menu(&handle)?)?;
+            menu::setup_tray(&handle)?;
             for id in stickies {
                 let _ = open_sticky_window(&handle, &id);
             }
             Ok(())
         })
+        .on_menu_event(|app, event| menu::handle(app, event.id().as_ref()))
         .on_window_event(|window, event| {
             // Closing the main window hides it, so stickies keep the app alive
             // and clicking the Dock icon brings the main window back.
@@ -371,7 +408,7 @@ pub fn run() {
             private::set_note_private,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Catatan");
+        .expect("error while building MaNotes");
 
     app.run(|app, event| {
         #[cfg(target_os = "macos")]

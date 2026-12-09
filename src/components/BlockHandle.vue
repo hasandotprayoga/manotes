@@ -46,10 +46,10 @@ function selectBlock() {
 <template>
   <DragHandle :editor="editor" :on-node-change="onNodeChange" class="block-handle">
     <div class="flex items-center" :class="compact ? 'pr-0.5' : 'pr-1.5'">
-      <button v-if="!compact" class="handle-btn" title="Klik: tambah blok di bawah · ⌥-klik: di atas" @mousedown.prevent @click="addBelow">
+      <button v-if="!compact" class="handle-btn" title="Click to add a block below · ⌥-click to add above" @mousedown.prevent @click="addBelow">
         <Plus :size="16" />
       </button>
-      <div class="handle-btn cursor-grab active:cursor-grabbing" title="Seret untuk memindah · klik untuk memilih blok" @click="selectBlock">
+      <div class="handle-btn cursor-grab active:cursor-grabbing" title="Drag to move · click to select" @click="selectBlock">
         <GripVertical :size="16" />
       </div>
     </div>

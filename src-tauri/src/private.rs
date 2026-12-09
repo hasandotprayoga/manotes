@@ -76,7 +76,7 @@ pub fn vault_status(state: State<AppState>) -> CmdResult<VaultStatus> {
 fn validate_pin(pin: &str) -> CmdResult<()> {
     let len = pin.chars().count();
     if !(4..=6).contains(&len) || !pin.chars().all(|c| c.is_ascii_digit()) {
-        return Err("PIN harus 4–6 angka".into());
+        return Err("PIN must be 4–6 digits".into());
     }
     Ok(())
 }
@@ -91,9 +91,9 @@ async fn hash_pin(pin: zeroize::Zeroizing<String>, salt: Vec<u8>) -> CmdResult<K
 /// Load the vault key from the Keychain and make sure it matches this database.
 fn load_checked_key(row: &db::VaultRow) -> CmdResult<Key> {
     let key = vault::mac::load_key()
-        .map_err(|_| "Kunci catatan privat tidak ditemukan di Keychain Mac ini".to_string())?;
+        .map_err(|_| "The private notes key isn’t in this Mac’s Keychain".to_string())?;
     if !vault::check_verifier(&key, &row.key_check) {
-        return Err("Kunci di Keychain tidak cocok dengan catatan privat ini".into());
+        return Err("The key in the Keychain doesn’t match these private notes".into());
     }
     Ok(key)
 }
@@ -108,11 +108,11 @@ pub async fn setup_vault(app: AppHandle, state: State<'_, AppState>, pin: Option
     {
         let conn = state.db.lock().map_err(err)?;
         if db::get_vault(&conn).map_err(err)?.is_some() {
-            return Err("Catatan privat sudah diaktifkan".into());
+            return Err("Private notes are already turned on".into());
         }
     }
     let key = vault::generate_key();
-    vault::mac::store_key(&key).map_err(|e| format!("Gagal menyimpan kunci ke Keychain: {e}"))?;
+    vault::mac::store_key(&key).map_err(|e| format!("Couldn’t save the key to the Keychain: {e}"))?;
     let key_check = vault::make_verifier(&key)?;
     let pin_hash = match pin {
         Some(p) => {
@@ -139,9 +139,9 @@ pub async fn setup_vault(app: AppHandle, state: State<'_, AppState>, pin: Option
 pub async fn unlock_vault_system(app: AppHandle, state: State<'_, AppState>) -> CmdResult<bool> {
     let row = {
         let conn = state.db.lock().map_err(err)?;
-        db::get_vault(&conn).map_err(err)?.ok_or("Catatan privat belum diaktifkan")?
+        db::get_vault(&conn).map_err(err)?.ok_or("Private notes aren’t turned on yet")?
     };
-    let ok = tauri::async_runtime::spawn_blocking(|| vault::mac::authenticate("membuka catatan privat"))
+    let ok = tauri::async_runtime::spawn_blocking(|| vault::mac::authenticate("unlock your private notes"))
         .await
         .map_err(err)??;
     if !ok {
@@ -157,19 +157,19 @@ pub async fn unlock_vault_system(app: AppHandle, state: State<'_, AppState>) -> 
 pub async fn unlock_vault_pin(app: AppHandle, state: State<'_, AppState>, pin: String) -> CmdResult<()> {
     let pin = zeroize::Zeroizing::new(pin);
     if let Some(secs) = state.vault.lock().map_err(err)?.pin_wait() {
-        return Err(format!("Terlalu banyak percobaan. Coba lagi dalam {secs} detik."));
+        return Err(format!("Too many attempts. Try again in {secs} seconds."));
     }
     let row = {
         let conn = state.db.lock().map_err(err)?;
-        db::get_vault(&conn).map_err(err)?.ok_or("Catatan privat belum diaktifkan")?
+        db::get_vault(&conn).map_err(err)?.ok_or("Private notes aren’t turned on yet")?
     };
     let (Some(salt), Some(expected)) = (row.pin_salt.clone(), row.pin_hash.clone()) else {
-        return Err("PIN belum diatur".into());
+        return Err("No PIN is set".into());
     };
     let hash = hash_pin(pin, salt).await?;
     if hash.as_slice() != expected.as_slice() {
         state.vault.lock().map_err(err)?.pin_failed();
-        return Err("PIN salah".into());
+        return Err("Wrong PIN".into());
     }
     let key = load_checked_key(&row)?;
     let mut session = state.vault.lock().map_err(err)?;
@@ -181,17 +181,24 @@ pub async fn unlock_vault_pin(app: AppHandle, state: State<'_, AppState>, pin: S
 }
 
 #[tauri::command]
-pub fn lock_vault(app: AppHandle, state: State<AppState>) -> CmdResult<()> {
-    state.vault.lock().map_err(err)?.lock();
-    notify_vault(&app, false);
+pub fn lock_vault(app: AppHandle) -> CmdResult<()> {
+    lock(&app);
     Ok(())
+}
+
+/// Lock private notes now (also used by the menus).
+pub fn lock(app: &AppHandle) {
+    if let Ok(mut session) = app.state::<AppState>().vault.lock() {
+        session.lock();
+    }
+    notify_vault(app, false);
 }
 
 /// Set, change (Some) or remove (None) the PIN. Needs an open vault.
 #[tauri::command]
 pub async fn set_vault_pin(state: State<'_, AppState>, pin: Option<String>) -> CmdResult<()> {
     if !state.vault.lock().map_err(err)?.is_unlocked() {
-        return Err("Buka catatan privat dulu".into());
+        return Err("Unlock private notes first".into());
     }
     match pin.map(zeroize::Zeroizing::new) {
         Some(p) => {
@@ -214,8 +221,8 @@ pub fn set_note_private(app: AppHandle, window: Window, state: State<AppState>, 
     {
         let conn = state.db.lock().map_err(err)?;
         let mut session = state.vault.lock().map_err(err)?;
-        let key = session.key().ok_or("Catatan privat sedang terkunci")?;
-        let note = db::get_note(&conn, &id).map_err(err)?.ok_or("Catatan tidak ditemukan")?;
+        let key = session.key().ok_or("Private notes are locked")?;
+        let note = db::get_note(&conn, &id).map_err(err)?.ok_or("Note not found")?;
         match (private, note.locked) {
             (true, false) => {
                 let plain: String = conn
@@ -227,7 +234,7 @@ pub fn set_note_private(app: AppHandle, window: Window, state: State<AppState>, 
                 db::scrub(&conn);
             }
             (false, true) => {
-                let cipher = note.cipher.as_deref().ok_or("Data catatan rusak")?;
+                let cipher = note.cipher.as_deref().ok_or("This note’s data is damaged")?;
                 let payload = open_payload(key, cipher)?;
                 db::unlock_note(&conn, &id, &payload).map_err(err)?;
             }

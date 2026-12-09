@@ -1,6 +1,6 @@
 import { computed, ref, watch } from "vue";
 
-const KEY = "catatan-layout";
+const KEY = "manotes-layout";
 const saved = JSON.parse(localStorage.getItem(KEY) || "{}") as { sidebar?: boolean; list?: boolean };
 
 export const showSidebar = ref(saved.sidebar ?? true);

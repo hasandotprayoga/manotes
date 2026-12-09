@@ -8,7 +8,7 @@ import { showList, showSidebar, toggleList, toggleSidebar } from "../lib/layout"
     <button
       class="pane-btn"
       :class="showSidebar && 'pane-on'"
-      :title="showSidebar ? 'Sembunyikan sidebar (⌘\\)' : 'Tampilkan sidebar (⌘\\)'"
+      :title="showSidebar ? 'Hide sidebar (⌘\\)' : 'Show sidebar (⌘\\)'"
       @click="toggleSidebar"
     >
       <PanelLeft :size="16" />
@@ -16,7 +16,7 @@ import { showList, showSidebar, toggleList, toggleSidebar } from "../lib/layout"
     <button
       class="pane-btn"
       :class="showList && 'pane-on'"
-      :title="showList ? 'Sembunyikan daftar catatan (⇧⌘\\)' : 'Tampilkan daftar catatan (⇧⌘\\)'"
+      :title="showList ? 'Hide note list (⇧⌘\\)' : 'Show note list (⇧⌘\\)'"
       @click="toggleList"
     >
       <LayoutList :size="16" />

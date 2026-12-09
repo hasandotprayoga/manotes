@@ -1,7 +1,7 @@
 import { ref } from "vue";
 
 export type ThemeMode = "system" | "light" | "dark";
-const KEY = "catatan-theme";
+const KEY = "manotes-theme";
 
 const media = window.matchMedia("(prefers-color-scheme: dark)");
 export const themeMode = ref<ThemeMode>((localStorage.getItem(KEY) as ThemeMode) || "system");
