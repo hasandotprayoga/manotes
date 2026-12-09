@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { EditorContent, useEditor } from "@tiptap/vue-3";
-import { Check, Folder as FolderIcon, Pin, PinOff, StickyNote, Trash } from "@lucide/vue";
-import { api, deriveTitle, onNoteChanged, type Folder, type Note, type NoteSummary } from "../lib/api";
+import { Check, FingerprintPattern, Folder as FolderIcon, Lock, LockKeyhole, LockOpen, Pin, PinOff, StickyNote, Trash } from "@lucide/vue";
+import { api, deriveTitle, onNoteChanged, onVaultChanged, type Folder, type Note, type NoteSummary } from "../lib/api";
+import { requestVault, vault } from "../lib/vault";
 import { debounced, editorExtensions, plainText } from "../lib/editor";
 import { firstPane } from "../lib/layout";
 import PaneToggles from "./PaneToggles.vue";
@@ -40,9 +41,36 @@ const save = debounced(async () => {
   const id = editingId;
   if (!ed || !id) return;
   const plain = plainText(ed);
-  const summary = await api.updateNote(id, deriveTitle(plain), ed.getHTML(), plain);
-  if (summary) emit("saved", summary);
+  try {
+    const summary = await api.updateNote(id, deriveTitle(plain), ed.getHTML(), plain);
+    if (summary) emit("saved", summary);
+  } catch (e) {
+    console.warn("save failed", e); // e.g. the vault auto-locked mid-edit
+  }
 }, 400);
+
+/** A private note whose content is hidden because the vault is locked. */
+const sealed = computed(() => !!note.value?.locked && !vault.unlocked);
+
+async function unlock() {
+  if (await requestVault()) await load(props.noteId);
+}
+
+const busyPrivate = ref(false);
+async function togglePrivate() {
+  if (!note.value || busyPrivate.value) return;
+  const makePrivate = !note.value.locked;
+  if (!(await requestVault())) return;
+  busyPrivate.value = true;
+  try {
+    await save.flush();
+    await api.setNotePrivate(note.value.id, makePrivate);
+    note.value.locked = makePrivate;
+    if (makePrivate) note.value.sticky = false;
+  } finally {
+    busyPrivate.value = false;
+  }
+}
 
 async function load(id: string) {
   const n = await api.getNote(id);
@@ -50,7 +78,8 @@ async function load(id: string) {
   note.value = n;
   editingId = n?.id ?? null;
   editor.value?.commands.setContent(n?.content || "", { emitUpdate: false });
-  if (n && !n.content) editor.value?.commands.focus("start");
+  editor.value?.setEditable(!(n?.locked && !vault.unlocked));
+  if (n && !n.content && !n.locked) editor.value?.commands.focus("start");
 }
 
 watch(
@@ -112,8 +141,15 @@ function focusEnd() {
 }
 
 let unlisten: (() => void) | undefined;
+let unlistenVault: (() => void) | undefined;
 onMounted(async () => {
   await load(props.noteId);
+  // Locking must wipe a private note off the screen; unlocking reveals it.
+  unlistenVault = await onVaultChanged(async () => {
+    if (!note.value?.locked) return;
+    editor.value?.commands.setContent("", { emitUpdate: false });
+    await load(props.noteId);
+  });
   unlisten = await onNoteChanged(async (e) => {
     if (e.origin === "main" || e.id !== editingId || e.deleted) return;
     // Edited elsewhere (e.g. its sticky): refresh flags, and content if we're not typing.
@@ -135,6 +171,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   save.flush();
   unlisten?.();
+  unlistenVault?.();
   editor.value?.destroy();
 });
 
@@ -160,7 +197,7 @@ const editedLabel = (ms: number) => {
           <FolderIcon v-if="folderName" :size="13" class="shrink-0 opacity-70" />
           <span v-if="folderName" class="truncate">{{ folderName }}</span>
           <span v-if="folderName" class="opacity-40">/</span>
-          <span class="truncate text-neutral-700 dark:text-neutral-300">{{ note.title || "Tanpa judul" }}</span>
+          <span class="truncate text-neutral-700 dark:text-neutral-300">{{ sealed ? "Catatan terkunci" : note.title || "Tanpa judul" }}</span>
         </template>
       </div>
 
@@ -179,7 +216,23 @@ const editedLabel = (ms: number) => {
           <PinOff v-if="note.pinned" :size="15" />
           <Pin v-else :size="15" />
         </button>
-        <button class="tb" :class="note.sticky && 'tb-on'" :title="note.sticky ? 'Tutup sticky' : 'Tempel sebagai sticky di desktop'" @click="toggleSticky">
+        <button
+          class="tb"
+          :class="note.locked && 'tb-on'"
+          :disabled="busyPrivate"
+          :title="note.locked ? 'Jadikan catatan biasa (hapus kunci)' : 'Kunci & enkripsi catatan ini'"
+          @click="togglePrivate"
+        >
+          <Lock v-if="note.locked" :size="15" />
+          <LockOpen v-else :size="15" />
+        </button>
+        <button
+          v-if="!note.locked"
+          class="tb"
+          :class="note.sticky && 'tb-on'"
+          :title="note.sticky ? 'Tutup sticky' : 'Tempel sebagai sticky di desktop'"
+          @click="toggleSticky"
+        >
           <StickyNote :size="15" />
         </button>
         <button
@@ -194,7 +247,20 @@ const editedLabel = (ms: number) => {
       </template>
     </header>
 
-    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <!-- Locked private note -->
+    <div v-if="sealed" class="flex flex-1 flex-col items-center justify-center gap-3 pb-16 text-center">
+      <div class="grid size-16 place-items-center rounded-2xl bg-amber-400/15 text-amber-600 dark:text-amber-400">
+        <LockKeyhole :size="30" />
+      </div>
+      <h2 class="mt-1 text-[17px] font-semibold">Catatan ini terkunci</h2>
+      <p class="max-w-72 text-[13px] text-neutral-500">Isinya dienkripsi. Buka dengan {{ vault.biometricsAvailable ? "Touch ID" : "sandi Mac" }}{{ vault.hasPin ? " atau PIN" : "" }}.</p>
+      <button class="mt-2 inline-flex h-9 items-center gap-2 rounded-lg bg-amber-500 px-4 text-[13px] font-medium text-white hover:bg-amber-600" @click="unlock">
+        <FingerprintPattern :size="16" />
+        Buka catatan
+      </button>
+    </div>
+
+    <div v-show="!sealed" class="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div class="note-editor mx-auto w-full max-w-[760px] px-16 pt-14">
         <EditorContent :editor="editor" />
         <template v-if="editor">

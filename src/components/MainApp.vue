@@ -5,8 +5,10 @@ import Sidebar from "./Sidebar.vue";
 import NoteList from "./NoteList.vue";
 import NoteEditor from "./NoteEditor.vue";
 import PaneToggles from "./PaneToggles.vue";
+import VaultDialog from "./VaultDialog.vue";
+import { vaultDialog } from "../lib/vault";
 import { firstPane, showList, showSidebar, toggleList, toggleSidebar } from "../lib/layout";
-import { api, onFoldersChanged, onNoteChanged, onOpenNote, type Folder, type NoteSummary, type Scope } from "../lib/api";
+import { api, onFoldersChanged, onNoteChanged, onOpenNote, onVaultChanged, type Folder, type NoteSummary, type Scope } from "../lib/api";
 
 const folders = ref<Folder[]>([]);
 const notes = ref<NoteSummary[]>([]);
@@ -114,6 +116,7 @@ onMounted(async () => {
     // Local SQLite is fast, so any change anywhere just refreshes the list.
     await onNoteChanged(() => loadNotes()),
     await onFoldersChanged(loadFolders),
+    await onVaultChanged(() => loadNotes()),
     await onOpenNote(openNote),
   );
 });
@@ -155,6 +158,7 @@ onBeforeUnmount(() => {
         <p>Pilih catatan, atau buat yang baru dengan ⌘N.</p>
       </div>
     </div>
+    <VaultDialog v-if="vaultDialog" :key="vaultDialog.mode" />
   </div>
 </template>
 

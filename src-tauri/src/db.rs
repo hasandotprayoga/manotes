@@ -29,6 +29,11 @@ pub struct NoteSummary {
     pub sticky: bool,
     pub sticky_color: String,
     pub updated_at: i64,
+    /// Private note: title/snippet are hidden unless the vault is unlocked.
+    pub locked: bool,
+    /// Encrypted payload, only used server-side to reveal titles when unlocked.
+    #[serde(skip)]
+    pub cipher: Option<Vec<u8>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -43,6 +48,25 @@ pub struct Note {
     pub sticky_color: String,
     pub created_at: i64,
     pub updated_at: i64,
+    pub locked: bool,
+    #[serde(skip)]
+    pub cipher: Option<Vec<u8>>,
+}
+
+/// What gets encrypted for a private note.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct PrivatePayload {
+    pub title: String,
+    pub content: String,
+    pub plain: String,
+}
+
+pub struct VaultRow {
+    /// Known text encrypted with the vault key, to verify the Keychain key.
+    pub key_check: Vec<u8>,
+    /// Optional PIN, stored as an Argon2id hash.
+    pub pin_salt: Option<Vec<u8>>,
+    pub pin_hash: Option<Vec<u8>>,
 }
 
 /// Roomy enough for the block editor (title, "/" menu, drag handles).
@@ -63,6 +87,8 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         r#"
         PRAGMA journal_mode = WAL;
         PRAGMA foreign_keys = ON;
+        -- Overwrite deleted content so plaintext of locked notes doesn't linger in free pages.
+        PRAGMA secure_delete = ON;
 
         CREATE TABLE IF NOT EXISTS folders (
             id          TEXT PRIMARY KEY,
@@ -105,7 +131,66 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         END;
         "#,
     )?;
+    migrate(&conn)?;
     Ok(conn)
+}
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = stmt.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(names.iter().any(|n| n == column))
+}
+
+fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    if !has_column(conn, "notes", "locked")? {
+        conn.execute_batch(
+            "ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE notes ADD COLUMN cipher BLOB;",
+        )?;
+    }
+    // Early password-based vault: its key was derived from a password, and with
+    // Touch ID on it was also stored in the Keychain under the same name the
+    // Keychain-key design uses. The old verifier encrypts the same constant with
+    // that same key, so it carries over as `key_check` and notes stay readable.
+    if has_column(conn, "vault", "salt")? {
+        let old: Option<Vec<u8>> = conn
+            .query_row("SELECT verifier FROM vault WHERE id = 1", [], |r| r.get(0))
+            .optional()?;
+        conn.execute_batch("ALTER TABLE vault RENAME TO vault_legacy;")?;
+        if let Some(verifier) = old {
+            conn.execute_batch(
+                "CREATE TABLE vault (
+                     id         INTEGER PRIMARY KEY CHECK (id = 1),
+                     key_check  BLOB NOT NULL,
+                     pin_salt   BLOB,
+                     pin_hash   BLOB,
+                     created_at INTEGER NOT NULL
+                 );",
+            )?;
+            conn.execute(
+                "INSERT INTO vault (id, key_check, created_at) VALUES (1, ?, ?)",
+                params![verifier, now_ms()],
+            )?;
+        }
+        conn.execute_batch("DROP TABLE vault_legacy;")?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS vault (
+             id         INTEGER PRIMARY KEY CHECK (id = 1),
+             key_check  BLOB NOT NULL,
+             pin_salt   BLOB,
+             pin_hash   BLOB,
+             created_at INTEGER NOT NULL
+         );
+         -- Make FTS5 physically remove deleted tokens from its index.
+         INSERT INTO notes_fts(notes_fts, rank) VALUES ('secure-delete', 1);",
+    )?;
+    Ok(())
+}
+
+/// Flush the WAL into the main file and truncate it, so old plaintext pages are gone.
+pub fn scrub(conn: &Connection) {
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
 }
 
 /// Turns free text into a safe FTS5 prefix query: `foo bar` -> `"foo"* "bar"*`.
@@ -124,7 +209,7 @@ fn fts_query(input: &str) -> Option<String> {
 }
 
 /// Preview text for the list: everything after the title line.
-fn snippet_of(plain: &str) -> String {
+pub fn snippet_of(plain: &str) -> String {
     let mut lines = plain.lines().skip_while(|l| l.trim().is_empty());
     lines.next(); // title
     let rest: Vec<&str> = lines.collect();
@@ -143,11 +228,13 @@ fn summary_from_row(row: &Row) -> rusqlite::Result<NoteSummary> {
         sticky: row.get::<_, i64>(5)? != 0,
         sticky_color: row.get(6)?,
         updated_at: row.get(7)?,
+        locked: row.get::<_, i64>(8)? != 0,
+        cipher: row.get(9)?,
     })
 }
 
 const SUMMARY_COLS: &str =
-    "n.id, n.folder_id, n.title, n.plain, n.pinned, n.sticky, n.sticky_color, n.updated_at";
+    "n.id, n.folder_id, n.title, n.plain, n.pinned, n.sticky, n.sticky_color, n.updated_at, n.locked, n.cipher";
 
 pub enum Scope {
     All,
@@ -186,7 +273,7 @@ pub fn list_notes(conn: &Connection, scope: &Scope, query: Option<&str>) -> rusq
 
 pub fn get_note(conn: &Connection, id: &str) -> rusqlite::Result<Option<Note>> {
     conn.query_row(
-        "SELECT id, folder_id, title, content, pinned, sticky, sticky_color, created_at, updated_at
+        "SELECT id, folder_id, title, content, pinned, sticky, sticky_color, created_at, updated_at, locked, cipher
          FROM notes WHERE id = ?",
         [id],
         |r| {
@@ -200,6 +287,8 @@ pub fn get_note(conn: &Connection, id: &str) -> rusqlite::Result<Option<Note>> {
                 sticky_color: r.get(6)?,
                 created_at: r.get(7)?,
                 updated_at: r.get(8)?,
+                locked: r.get::<_, i64>(9)? != 0,
+                cipher: r.get(10)?,
             })
         },
     )
@@ -228,7 +317,7 @@ pub fn create_note(conn: &Connection, folder_id: Option<&str>, sticky: bool) -> 
 
 pub fn update_note(conn: &Connection, id: &str, title: &str, content: &str, plain: &str) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE notes SET title = ?, content = ?, plain = ?, updated_at = ? WHERE id = ?",
+        "UPDATE notes SET title = ?, content = ?, plain = ?, updated_at = ? WHERE id = ? AND locked = 0",
         params![title, content, plain, now_ms(), id],
     )?;
     Ok(())
@@ -274,9 +363,67 @@ pub fn save_sticky_size(conn: &Connection, id: &str, w: f64, h: f64) -> rusqlite
 }
 
 pub fn open_sticky_ids(conn: &Connection) -> rusqlite::Result<Vec<String>> {
-    let mut stmt = conn.prepare("SELECT id FROM notes WHERE sticky = 1")?;
+    let mut stmt = conn.prepare("SELECT id FROM notes WHERE sticky = 1 AND locked = 0")?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     rows.collect()
+}
+
+// ---------- private notes ----------
+
+/// Store a note as private: plaintext columns are wiped (and leave the search index).
+pub fn lock_note(conn: &Connection, id: &str, cipher: &[u8]) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE notes SET locked = 1, cipher = ?, title = '', content = '', plain = '', sticky = 0 WHERE id = ?",
+        params![cipher, id],
+    )?;
+    Ok(())
+}
+
+pub fn update_locked_note(conn: &Connection, id: &str, cipher: &[u8]) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE notes SET cipher = ?, updated_at = ? WHERE id = ? AND locked = 1",
+        params![cipher, now_ms(), id],
+    )?;
+    Ok(())
+}
+
+/// Make a private note normal again.
+pub fn unlock_note(conn: &Connection, id: &str, p: &PrivatePayload) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE notes SET locked = 0, cipher = NULL, title = ?, content = ?, plain = ? WHERE id = ?",
+        params![p.title, p.content, p.plain, id],
+    )?;
+    Ok(())
+}
+
+pub fn is_locked(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT locked FROM notes WHERE id = ?", [id], |r| r.get::<_, i64>(0))
+        .optional()
+        .map(|v| v.unwrap_or(0) != 0)
+}
+
+pub fn get_vault(conn: &Connection) -> rusqlite::Result<Option<VaultRow>> {
+    conn.query_row("SELECT key_check, pin_salt, pin_hash FROM vault WHERE id = 1", [], |r| {
+        Ok(VaultRow { key_check: r.get(0)?, pin_salt: r.get(1)?, pin_hash: r.get(2)? })
+    })
+    .optional()
+}
+
+pub fn create_vault(conn: &Connection, key_check: &[u8]) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO vault (id, key_check, created_at) VALUES (1, ?, ?)",
+        params![key_check, now_ms()],
+    )?;
+    Ok(())
+}
+
+pub fn set_vault_pin(conn: &Connection, pin: Option<(&[u8], &[u8])>) -> rusqlite::Result<()> {
+    let (salt, hash) = match pin {
+        Some((s, h)) => (Some(s), Some(h)),
+        None => (None, None),
+    };
+    conn.execute("UPDATE vault SET pin_salt = ?, pin_hash = ? WHERE id = 1", params![salt, hash])?;
+    Ok(())
 }
 
 pub fn list_folders(conn: &Connection) -> rusqlite::Result<Vec<Folder>> {
@@ -345,6 +492,20 @@ mod tests {
         // Deleting a folder keeps its notes, unfiled.
         delete_folder(&c, &f).unwrap();
         assert_eq!(get_note(&c, &a).unwrap().unwrap().folder_id, None);
+
+        // Locking a note removes its text from the plaintext columns and the search index.
+        update_note(&c, &b, "Rahasia", "<p>pin bank</p>", "Rahasia\npin bank 1234").unwrap();
+        assert_eq!(list_notes(&c, &Scope::All, Some("1234")).unwrap().len(), 1);
+        lock_note(&c, &b, b"ciphertext").unwrap();
+        assert!(list_notes(&c, &Scope::All, Some("1234")).unwrap().is_empty());
+        assert!(list_notes(&c, &Scope::All, Some("Rahasia")).unwrap().is_empty());
+        let n = get_note(&c, &b).unwrap().unwrap();
+        assert!(n.locked && n.content.is_empty() && n.title.is_empty());
+        // Plain edits can't overwrite a locked note.
+        update_note(&c, &b, "x", "x", "x").unwrap();
+        assert!(get_note(&c, &b).unwrap().unwrap().title.is_empty());
+        unlock_note(&c, &b, &PrivatePayload { title: "Rahasia".into(), content: "<p>pin</p>".into(), plain: "Rahasia\npin".into() }).unwrap();
+        assert_eq!(list_notes(&c, &Scope::All, Some("Rahasia")).unwrap().len(), 1);
 
         delete_note(&c, &a).unwrap();
         assert!(list_notes(&c, &Scope::All, Some("jadwal")).unwrap().is_empty());

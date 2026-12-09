@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
-import { Check, Folder, FolderPlus, Monitor, Moon, Notebook, StickyNote, Sun, Trash, X } from "@lucide/vue";
+import { Check, FingerprintPattern, Folder, FolderPlus, KeyRound, Lock, LockOpen, Monitor, Moon, Notebook, StickyNote, Sun, Trash, X } from "@lucide/vue";
+import { refreshVault, requestSetPin, requestVault, vault } from "../lib/vault";
 import { api, type Folder as FolderT, type Scope } from "../lib/api";
 import { cycleTheme, themeMode } from "../lib/theme";
 
@@ -54,6 +55,26 @@ async function askDelete(f: FolderT, current: Scope) {
   confirmDeleteId.value = null;
   await api.deleteFolder(f.id);
   if (current === f.id) emit("select", "all");
+}
+
+const privacyOpen = ref(false);
+async function lockNow() {
+  privacyOpen.value = false;
+  await api.lockVault();
+}
+async function openVault() {
+  privacyOpen.value = false;
+  await requestVault();
+}
+async function changePin() {
+  privacyOpen.value = false;
+  await requestSetPin();
+}
+async function removePin() {
+  privacyOpen.value = false;
+  if (!(await requestVault())) return;
+  await api.setVaultPin(null);
+  await refreshVault();
 }
 
 const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as const;
@@ -137,6 +158,33 @@ const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as
         <StickyNote :size="15" />
         <span>Sticky baru</span>
       </button>
+      <div v-if="vault.exists" class="relative">
+        <button
+          class="icon-btn size-8!"
+          :class="vault.unlocked && 'text-amber-600! dark:text-amber-400!'"
+          :title="vault.unlocked ? 'Catatan privat terbuka' : 'Catatan privat terkunci'"
+          @click="privacyOpen = !privacyOpen"
+        >
+          <LockOpen v-if="vault.unlocked" :size="15" />
+          <Lock v-else :size="15" />
+        </button>
+        <div v-if="privacyOpen" class="fixed inset-0 z-40" @click="privacyOpen = false" />
+        <div
+          v-if="privacyOpen"
+          class="absolute bottom-full left-0 z-50 mb-2 w-60 rounded-xl border border-black/10 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-neutral-800"
+        >
+          <p class="px-2.5 pt-1.5 pb-2 text-[12px] text-neutral-500">
+            Catatan privat {{ vault.unlocked ? "terbuka · terkunci otomatis setelah 5 menit tidak dipakai" : "terkunci" }}
+          </p>
+          <button v-if="vault.unlocked" class="menu-item" @click="lockNow"><Lock :size="15" /> Kunci sekarang</button>
+          <button v-else class="menu-item" @click="openVault"><LockOpen :size="15" /> Buka catatan privat</button>
+          <div class="my-1 h-px bg-black/5 dark:bg-white/10" />
+          <button class="menu-item" @click="changePin"><KeyRound :size="15" /> {{ vault.hasPin ? "Ganti PIN" : "Tambah PIN" }}</button>
+          <button v-if="vault.hasPin" class="menu-item" @click="removePin">
+            <FingerprintPattern :size="15" /> Hapus PIN ({{ vault.biometricsAvailable ? "Touch ID saja" : "sandi Mac saja" }})
+          </button>
+        </div>
+      </div>
       <button class="icon-btn size-8!" :title="`Tema: ${themeLabel[themeMode]}`" @click="cycleTheme">
         <Monitor v-if="themeMode === 'system'" :size="15" />
         <Sun v-else-if="themeMode === 'light'" :size="15" />
@@ -159,6 +207,9 @@ const themeLabel = { system: "Ikuti sistem", light: "Terang", dark: "Gelap" } as
 }
 .side-input {
   @apply min-w-0 flex-1 rounded bg-white px-1.5 py-0.5 text-[13px] outline-none ring-1 ring-amber-400 select-text dark:bg-neutral-800;
+}
+.menu-item {
+  @apply flex h-8 w-full cursor-default items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] hover:bg-black/5 dark:hover:bg-white/10;
 }
 .icon-btn {
   @apply grid size-6 place-items-center rounded-md text-neutral-500 hover:bg-black/5 hover:text-neutral-800 dark:hover:bg-white/10 dark:hover:text-neutral-200;

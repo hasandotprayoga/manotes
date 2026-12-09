@@ -1,4 +1,6 @@
 mod db;
+mod private;
+mod vault;
 
 use db::{Folder, Note, NoteSummary, Scope};
 use rusqlite::Connection;
@@ -8,13 +10,15 @@ use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
 };
 
-struct AppState {
+pub(crate) struct AppState {
     db: Mutex<Connection>,
+    /// Unlock state for private notes. Lock order: always `db` before `vault`.
+    vault: Mutex<vault::Session>,
 }
 
-type CmdResult<T> = Result<T, String>;
+pub(crate) type CmdResult<T> = Result<T, String>;
 
-fn err<E: std::fmt::Display>(e: E) -> String {
+pub(crate) fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
@@ -30,7 +34,7 @@ struct NoteChanged {
     deleted: bool,
 }
 
-fn notify(app: &AppHandle, id: &str, origin: &str, deleted: bool) {
+pub(crate) fn notify(app: &AppHandle, id: &str, origin: &str, deleted: bool) {
     let _ = app.emit(
         "note-changed",
         NoteChanged { id: id.to_string(), origin: origin.to_string(), deleted },
@@ -97,7 +101,7 @@ fn open_sticky_window(app: &AppHandle, id: &str) -> CmdResult<()> {
     Ok(())
 }
 
-fn close_sticky_window(app: &AppHandle, id: &str) {
+pub(crate) fn close_sticky_window(app: &AppHandle, id: &str) {
     if let Some(win) = app.get_webview_window(&format!("{STICKY_PREFIX}{id}")) {
         let _ = win.destroy();
     }
@@ -113,13 +117,23 @@ fn list_notes(state: State<AppState>, scope: String, query: Option<String>) -> C
         id => Scope::Folder(id.to_string()),
     };
     let conn = state.db.lock().map_err(err)?;
-    db::list_notes(&conn, &scope, query.as_deref()).map_err(err)
+    let mut rows = db::list_notes(&conn, &scope, query.as_deref()).map_err(err)?;
+    let session = state.vault.lock().map_err(err)?;
+    for row in rows.iter_mut().filter(|r| r.locked) {
+        private::reveal_summary(&session, row);
+    }
+    Ok(rows)
 }
 
 #[tauri::command]
 fn get_note(state: State<AppState>, id: String) -> CmdResult<Option<Note>> {
     let conn = state.db.lock().map_err(err)?;
-    db::get_note(&conn, &id).map_err(err)
+    let mut note = db::get_note(&conn, &id).map_err(err)?;
+    if let Some(n) = note.as_mut().filter(|n| n.locked) {
+        let mut session = state.vault.lock().map_err(err)?;
+        private::reveal_note(&mut session, n)?;
+    }
+    Ok(note)
 }
 
 #[tauri::command]
@@ -146,8 +160,22 @@ fn update_note(
 ) -> CmdResult<Option<NoteSummary>> {
     let summary = {
         let conn = state.db.lock().map_err(err)?;
-        db::update_note(&conn, &id, &title, &content, &plain).map_err(err)?;
-        db::get_summary(&conn, &id).map_err(err)?
+        if db::is_locked(&conn, &id).map_err(err)? {
+            // Private note: only ever written encrypted.
+            let mut session = state.vault.lock().map_err(err)?;
+            let key = session.key().ok_or("Catatan privat sedang terkunci")?;
+            let payload = db::PrivatePayload { title, content, plain };
+            let cipher = private::seal(key, &payload)?;
+            db::update_locked_note(&conn, &id, &cipher).map_err(err)?;
+            let mut s = db::get_summary(&conn, &id).map_err(err)?;
+            if let Some(s) = s.as_mut() {
+                private::reveal_summary(&session, s);
+            }
+            s
+        } else {
+            db::update_note(&conn, &id, &title, &content, &plain).map_err(err)?;
+            db::get_summary(&conn, &id).map_err(err)?
+        }
     };
     notify(&app, &id, window.label(), false);
     Ok(summary)
@@ -192,6 +220,9 @@ fn move_note(app: AppHandle, window: Window, state: State<AppState>, id: String,
 async fn set_sticky(app: AppHandle, window: Window, state: State<'_, AppState>, id: String, sticky: bool) -> CmdResult<()> {
     {
         let conn = state.db.lock().map_err(err)?;
+        if sticky && db::is_locked(&conn, &id).map_err(err)? {
+            return Err("Catatan privat tidak bisa dijadikan sticky".into());
+        }
         db::set_flag(&conn, &id, "sticky", sticky).map_err(err)?;
     }
     if sticky {
@@ -296,7 +327,8 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("catatan.db"))?;
             let stickies = db::open_sticky_ids(&conn)?;
-            app.manage(AppState { db: Mutex::new(conn) });
+            app.manage(AppState { db: Mutex::new(conn), vault: Mutex::new(vault::Session::default()) });
+            private::start_auto_lock(app.handle().clone());
 
             let handle = app.handle().clone();
             for id in stickies {
@@ -330,6 +362,13 @@ pub fn run() {
             create_folder,
             rename_folder,
             delete_folder,
+            private::vault_status,
+            private::setup_vault,
+            private::unlock_vault_system,
+            private::unlock_vault_pin,
+            private::lock_vault,
+            private::set_vault_pin,
+            private::set_note_private,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Catatan");

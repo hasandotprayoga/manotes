@@ -19,6 +19,8 @@ export interface NoteSummary {
   sticky: boolean;
   stickyColor: StickyColor;
   updatedAt: number;
+  /** Private (encrypted) note. Title/snippet are empty while the vault is locked. */
+  locked: boolean;
 }
 
 export interface Note {
@@ -31,6 +33,16 @@ export interface Note {
   stickyColor: StickyColor;
   createdAt: number;
   updatedAt: number;
+  locked: boolean;
+}
+
+export interface VaultStatus {
+  /** Private notes are set up on this Mac. */
+  exists: boolean;
+  unlocked: boolean;
+  hasPin: boolean;
+  /** Touch ID is set up; otherwise the system prompt asks for the Mac password. */
+  biometricsAvailable: boolean;
 }
 
 /** "all", "stickies", or a folder id. */
@@ -57,6 +69,15 @@ export const api = {
   setStickyColor: (id: string, color: StickyColor) => invoke<void>("set_sticky_color", { id, color }),
   showMain: (noteId?: string) => invoke<void>("show_main", { noteId: noteId ?? null }),
 
+  vaultStatus: () => invoke<VaultStatus>("vault_status"),
+  setupVault: (pin: string | null) => invoke<void>("setup_vault", { pin }),
+  /** Touch ID or the Mac password. false = the user cancelled. */
+  unlockVaultSystem: () => invoke<boolean>("unlock_vault_system"),
+  unlockVaultPin: (pin: string) => invoke<void>("unlock_vault_pin", { pin }),
+  lockVault: () => invoke<void>("lock_vault"),
+  setVaultPin: (pin: string | null) => invoke<void>("set_vault_pin", { pin }),
+  setNotePrivate: (id: string, isPrivate: boolean) => invoke<void>("set_note_private", { id, private: isPrivate }),
+
   listFolders: () => invoke<Folder[]>("list_folders"),
   createFolder: (name: string) => invoke<string>("create_folder", { name }),
   renameFolder: (id: string, name: string) => invoke<void>("rename_folder", { id, name }),
@@ -66,6 +87,8 @@ export const api = {
 export const onNoteChanged = (cb: (e: NoteChanged) => void): Promise<UnlistenFn> =>
   listen<NoteChanged>("note-changed", (e) => cb(e.payload));
 export const onFoldersChanged = (cb: () => void): Promise<UnlistenFn> => listen("folders-changed", () => cb());
+export const onVaultChanged = (cb: (unlocked: boolean) => void): Promise<UnlistenFn> =>
+  listen<{ unlocked: boolean }>("vault-changed", (e) => cb(e.payload.unlocked));
 export const onOpenNote = (cb: (id: string) => void): Promise<UnlistenFn> =>
   listen<string>("open-note", (e) => cb(e.payload));
 

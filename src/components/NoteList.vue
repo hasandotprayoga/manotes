@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Pin, Search, SquarePen, StickyNote, X } from "@lucide/vue";
+import { Lock, Pin, Search, SquarePen, StickyNote, X } from "@lucide/vue";
 import { formatDate, type NoteSummary } from "../lib/api";
 import { stickyDot } from "../lib/sticky";
 import { firstPane } from "../lib/layout";
@@ -75,14 +75,15 @@ const groups = computed(() =>
           @click="emit('select', n.id)"
         >
           <div class="flex items-center gap-1.5">
+            <Lock v-if="n.locked" :size="12" class="shrink-0 text-amber-500" />
             <span class="flex-1 truncate font-semibold" :class="!n.title && 'text-neutral-400'">
-              {{ n.title || "Catatan baru" }}
+              {{ n.title || (n.locked ? "Catatan terkunci" : "Catatan baru") }}
             </span>
             <span v-if="n.sticky" class="size-2 shrink-0 rounded-full" :class="stickyDot[n.stickyColor]" title="Terbuka sebagai sticky" />
           </div>
           <div class="mt-0.5 flex gap-2 text-[12px]">
             <span class="shrink-0 text-neutral-500 tabular-nums dark:text-neutral-400">{{ formatDate(n.updatedAt) }}</span>
-            <span class="truncate text-neutral-400 dark:text-neutral-500">{{ n.snippet || "Tidak ada teks tambahan" }}</span>
+            <span class="truncate text-neutral-400 dark:text-neutral-500">{{ n.locked && !n.title ? "Privat" : n.snippet || "Tidak ada teks tambahan" }}</span>
           </div>
         </button>
       </template>
