@@ -37,7 +37,7 @@ async function loadNotes() {
   const seq = ++loadSeq;
   const [rows, all] = await Promise.all([api.listNotes(scope.value, query.value.trim()), api.listNotes("all")]);
   if (seq !== loadSeq) return; // a newer search finished first
-  notes.value = rows;
+  notes.value = keepActiveInPlace(rows);
   totalCount.value = all.length;
   loading.value = false;
   if (!selectedId.value || !rows.some((n) => n.id === selectedId.value)) {
@@ -56,17 +56,31 @@ watch(scope, () => {
   loadNotes();
 });
 
-function sortNotes(rows: NoteSummary[]) {
-  return rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
+/**
+ * The list is sorted by last edit, but the note you're editing stays where it
+ * was until you move to another note (so it doesn't jump while typing).
+ * Pinning or unpinning still moves it, since that's the point.
+ */
+function keepActiveInPlace(rows: NoteSummary[]): NoteSummary[] {
+  const id = selectedId.value;
+  const prevIndex = notes.value.findIndex((n) => n.id === id);
+  const index = rows.findIndex((n) => n.id === id);
+  if (prevIndex < 0 || index < 0 || notes.value[prevIndex].pinned !== rows[index].pinned) return rows;
+  const out = rows.slice();
+  const [active] = out.splice(index, 1);
+  out.splice(Math.min(prevIndex, out.length), 0, active);
+  return out;
 }
 
 function onSaved(s: NoteSummary) {
   const i = notes.value.findIndex((n) => n.id === s.id);
-  if (i >= 0) {
-    notes.value[i] = s;
-    sortNotes(notes.value);
-  }
+  if (i >= 0) notes.value[i] = s; // update title/preview in place, no reordering
 }
+
+// Leaving a note lets the list settle into its real order.
+watch(selectedId, (id, prev) => {
+  if (prev && id !== prev) loadNotes();
+});
 
 async function createNote() {
   const folderId = scope.value !== "all" && scope.value !== "stickies" ? scope.value : null;
