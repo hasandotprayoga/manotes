@@ -195,6 +195,36 @@ fn delete_note(app: AppHandle, window: Window, state: State<AppState>, id: Strin
     Ok(())
 }
 
+/// Called when a note stops being the active one.
+#[tauri::command]
+fn discard_if_empty(app: AppHandle, window: Window, state: State<AppState>, id: String) -> CmdResult<bool> {
+    let deleted = {
+        let conn = state.db.lock().map_err(err)?;
+        db::discard_if_empty(&conn, &id).map_err(err)?
+    };
+    if deleted {
+        notify(&app, &id, window.label(), true);
+        notify_folders(&app);
+    }
+    Ok(deleted)
+}
+
+/// Clean up empty notes left over from earlier sessions.
+#[tauri::command]
+fn purge_empty_notes(app: AppHandle, window: Window, state: State<AppState>) -> CmdResult<usize> {
+    let ids = {
+        let conn = state.db.lock().map_err(err)?;
+        db::purge_empty(&conn).map_err(err)?
+    };
+    for id in &ids {
+        notify(&app, id, window.label(), true);
+    }
+    if !ids.is_empty() {
+        notify_folders(&app);
+    }
+    Ok(ids.len())
+}
+
 #[tauri::command]
 fn set_pinned(app: AppHandle, window: Window, state: State<AppState>, id: String, pinned: bool) -> CmdResult<()> {
     {
@@ -227,12 +257,20 @@ async fn set_sticky(app: AppHandle, window: Window, state: State<'_, AppState>, 
         }
         db::set_flag(&conn, &id, "sticky", sticky).map_err(err)?;
     }
+    // Closing an empty sticky from its own window throws the note away.
+    // (From the main window the note stays open in the editor, so keep it.)
+    let discarded = if !sticky && window.label().starts_with(STICKY_PREFIX) {
+        let conn = state.db.lock().map_err(err)?;
+        db::discard_if_empty(&conn, &id).map_err(err)?
+    } else {
+        false
+    };
     if sticky {
         open_sticky_window(&app, &id)?;
     } else {
         close_sticky_window(&app, &id);
     }
-    notify(&app, &id, window.label(), false);
+    notify(&app, &id, window.label(), discarded);
     Ok(())
 }
 
@@ -389,6 +427,8 @@ pub fn run() {
             create_note,
             update_note,
             delete_note,
+            discard_if_empty,
+            purge_empty_notes,
             set_pinned,
             move_note,
             set_sticky,

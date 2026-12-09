@@ -435,6 +435,22 @@ pub fn recent_notes(conn: &Connection, limit: usize) -> rusqlite::Result<Vec<(St
     rows.collect()
 }
 
+/// Notes with no text at all (regular, not open as a sticky).
+const EMPTY_NOTE: &str = "locked = 0 AND sticky = 0 AND trim(plain, ' ' || char(9, 10, 13)) = ''";
+
+/// Delete the note if it has no text. Returns true if it was deleted.
+pub fn discard_if_empty(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    let n = conn.execute(&format!("DELETE FROM notes WHERE id = ? AND {EMPTY_NOTE}"), [id])?;
+    Ok(n > 0)
+}
+
+/// Delete every empty note; returns their ids.
+pub fn purge_empty(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare(&format!("DELETE FROM notes WHERE {EMPTY_NOTE} RETURNING id"))?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    rows.collect()
+}
+
 pub fn list_folders(conn: &Connection) -> rusqlite::Result<Vec<Folder>> {
     let mut stmt = conn.prepare(
         "SELECT f.id, f.name, (SELECT COUNT(*) FROM notes n WHERE n.folder_id = f.id)
@@ -515,6 +531,18 @@ mod tests {
         assert!(get_note(&c, &b).unwrap().unwrap().title.is_empty());
         unlock_note(&c, &b, &PrivatePayload { title: "Rahasia".into(), content: "<p>pin</p>".into(), plain: "Rahasia\npin".into() }).unwrap();
         assert_eq!(list_notes(&c, &Scope::All, Some("Rahasia")).unwrap().len(), 1);
+
+        // Empty notes are discarded; notes with text, private notes and stickies are kept.
+        let empty = create_note(&c, None, false).unwrap();
+        let blank = create_note(&c, None, false).unwrap();
+        update_note(&c, &blank, "", "<p></p>", " \n ").unwrap();
+        let sticky = create_note(&c, None, true).unwrap();
+        assert!(!discard_if_empty(&c, &a).unwrap());
+        assert!(discard_if_empty(&c, &empty).unwrap());
+        let mut purged = purge_empty(&c).unwrap();
+        purged.sort();
+        assert_eq!(purged, vec![blank.clone()]);
+        assert!(get_note(&c, &sticky).unwrap().is_some());
 
         delete_note(&c, &a).unwrap();
         assert!(list_notes(&c, &Scope::All, Some("jadwal")).unwrap().is_empty());

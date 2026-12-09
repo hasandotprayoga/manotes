@@ -83,7 +83,7 @@ const groups = computed(() =>
           </div>
           <div class="mt-0.5 flex gap-2 text-[12px]">
             <span class="shrink-0 text-neutral-500 tabular-nums dark:text-neutral-400">{{ formatDate(n.updatedAt) }}</span>
-            <span class="truncate text-neutral-400 dark:text-neutral-500">{{ n.locked && !n.title ? "Private" : n.snippet || "No additional text" }}</span>
+            <span class="truncate text-neutral-400 dark:text-neutral-500">{{ n.locked ? "Private note" : n.snippet || "No additional text" }}</span>
           </div>
         </button>
       </template>

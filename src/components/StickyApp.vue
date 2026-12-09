@@ -67,6 +67,7 @@ async function load() {
 
 async function closeSticky() {
   await save.flush();
+  // Closes this window; an empty sticky is deleted by the backend.
   await api.setSticky(props.noteId, false);
 }
 

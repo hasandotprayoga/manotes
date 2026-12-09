@@ -125,6 +125,7 @@ function onMenu(action: string) {
 
 const unlisteners: (() => void)[] = [];
 onMounted(async () => {
+  await api.purgeEmptyNotes().catch(() => 0); // leftovers from earlier sessions
   await Promise.all([loadFolders(), loadNotes()]);
   unlisteners.push(
     // Local SQLite is fast, so any change anywhere just refreshes the list.

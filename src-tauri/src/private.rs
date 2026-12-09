@@ -17,14 +17,14 @@ fn open_payload(key: &Key, cipher: &[u8]) -> CmdResult<PrivatePayload> {
     serde_json::from_slice(&json).map_err(err)
 }
 
-/// Locked notes show no title or preview unless the vault is open.
+/// Private notes never show a content preview in lists; the title is only
+/// shown while the vault is open.
 pub fn reveal_summary(session: &Session, s: &mut NoteSummary) {
     s.title.clear();
     s.snippet.clear();
     if let (Some(key), Some(cipher)) = (session.peek(), s.cipher.as_deref()) {
         if let Ok(p) = open_payload(key, cipher) {
             s.title = p.title;
-            s.snippet = db::snippet_of(&p.plain);
         }
     }
 }

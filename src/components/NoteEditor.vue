@@ -82,10 +82,17 @@ async function load(id: string) {
   if (n && !n.content && !n.locked) editor.value?.commands.focus("start");
 }
 
+/** Save what's pending, then drop the note if it was left empty. */
+async function leave(id: string | null) {
+  await save.flush();
+  if (id) await api.discardIfEmpty(id).catch(() => false);
+}
+
 watch(
   () => props.noteId,
-  async (id) => {
-    await save.flush();
+  async (id, prev) => {
+    const leaving = editingId ?? prev;
+    await leave(leaving !== id ? leaving : null);
     await load(id);
   },
 );
@@ -169,7 +176,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-  save.flush();
+  leave(editingId);
   unlisten?.();
   unlistenVault?.();
   editor.value?.destroy();

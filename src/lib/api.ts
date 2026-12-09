@@ -61,6 +61,9 @@ export const api = {
   updateNote: (id: string, title: string, content: string, plain: string) =>
     invoke<NoteSummary | null>("update_note", { id, title, content, plain }),
   deleteNote: (id: string) => invoke<void>("delete_note", { id }),
+  /** Deletes the note if it has no text (not private, not a sticky). */
+  discardIfEmpty: (id: string) => invoke<boolean>("discard_if_empty", { id }),
+  purgeEmptyNotes: () => invoke<number>("purge_empty_notes"),
   setPinned: (id: string, pinned: boolean) => invoke<void>("set_pinned", { id, pinned }),
   moveNote: (id: string, folderId: string | null) => invoke<void>("move_note", { id, folderId }),
 
