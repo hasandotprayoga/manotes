@@ -1,0 +1,218 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { EditorContent, useEditor } from "@tiptap/vue-3";
+import { Check, Folder as FolderIcon, Pin, PinOff, StickyNote, Trash } from "@lucide/vue";
+import { api, deriveTitle, onNoteChanged, type Folder, type Note, type NoteSummary } from "../lib/api";
+import { debounced, editorExtensions, plainText } from "../lib/editor";
+import { firstPane } from "../lib/layout";
+import PaneToggles from "./PaneToggles.vue";
+import BlockHandle from "./BlockHandle.vue";
+import EditorBubble from "./EditorBubble.vue";
+
+const props = defineProps<{ noteId: string; folders: Folder[] }>();
+const emit = defineEmits<{ saved: [summary: NoteSummary]; deleted: [id: string] }>();
+
+const note = ref<Note | null>(null);
+// The id the editor content currently belongs to; saves always target this.
+let editingId: string | null = null;
+
+const bubble = ref<InstanceType<typeof EditorBubble>>();
+
+const editor = useEditor({
+  extensions: editorExtensions("", { blockEditor: true }),
+  editorProps: {
+    attributes: { class: "block-doc", spellcheck: "false" },
+    handleKeyDown: (view, e) => {
+      // ⌘K on a selection opens the link editor.
+      if (e.metaKey && e.key.toLowerCase() === "k" && !view.state.selection.empty) {
+        e.preventDefault();
+        bubble.value?.openLink();
+        return true;
+      }
+      return false;
+    },
+  },
+  onUpdate: () => save.schedule(),
+});
+
+const save = debounced(async () => {
+  const ed = editor.value;
+  const id = editingId;
+  if (!ed || !id) return;
+  const plain = plainText(ed);
+  const summary = await api.updateNote(id, deriveTitle(plain), ed.getHTML(), plain);
+  if (summary) emit("saved", summary);
+}, 400);
+
+async function load(id: string) {
+  const n = await api.getNote(id);
+  if (id !== props.noteId) return; // user already moved on
+  note.value = n;
+  editingId = n?.id ?? null;
+  editor.value?.commands.setContent(n?.content || "", { emitUpdate: false });
+  if (n && !n.content) editor.value?.commands.focus("start");
+}
+
+watch(
+  () => props.noteId,
+  async (id) => {
+    await save.flush();
+    await load(id);
+  },
+);
+
+watch(editor, (ed) => ed && note.value && ed.commands.setContent(note.value.content || "", { emitUpdate: false }));
+
+async function togglePin() {
+  if (!note.value) return;
+  note.value.pinned = !note.value.pinned;
+  await api.setPinned(note.value.id, note.value.pinned);
+}
+
+async function toggleSticky() {
+  if (!note.value) return;
+  await save.flush();
+  note.value.sticky = !note.value.sticky;
+  await api.setSticky(note.value.id, note.value.sticky);
+}
+
+async function changeFolder(e: Event) {
+  if (!note.value) return;
+  const value = (e.target as HTMLSelectElement).value || null;
+  note.value.folderId = value;
+  await api.moveNote(note.value.id, value);
+}
+
+const confirmDelete = ref(false);
+let confirmTimer: ReturnType<typeof setTimeout> | undefined;
+async function remove() {
+  if (!note.value) return;
+  if (!confirmDelete.value) {
+    confirmDelete.value = true;
+    clearTimeout(confirmTimer);
+    confirmTimer = setTimeout(() => (confirmDelete.value = false), 3000);
+    return;
+  }
+  confirmDelete.value = false;
+  const id = note.value.id;
+  editingId = null; // drop any pending save for a note that is going away
+  await api.deleteNote(id);
+  emit("deleted", id);
+}
+
+const folderName = computed(() => props.folders.find((f) => f.id === note.value?.folderId)?.name ?? null);
+
+/** Clicking the empty area below the text continues writing at the end. */
+function focusEnd() {
+  const ed = editor.value;
+  if (!ed) return;
+  const last = ed.state.doc.lastChild;
+  if (last && last.type.name === "paragraph" && last.content.size === 0) ed.commands.focus("end");
+  else ed.chain().insertContentAt(ed.state.doc.content.size, { type: "paragraph" }).focus("end").run();
+}
+
+let unlisten: (() => void) | undefined;
+onMounted(async () => {
+  await load(props.noteId);
+  unlisten = await onNoteChanged(async (e) => {
+    if (e.origin === "main" || e.id !== editingId || e.deleted) return;
+    // Edited elsewhere (e.g. its sticky): refresh flags, and content if we're not typing.
+    const fresh = await api.getNote(e.id);
+    if (!fresh || fresh.id !== editingId) return;
+    if (note.value) {
+      note.value.sticky = fresh.sticky;
+      note.value.stickyColor = fresh.stickyColor;
+      note.value.pinned = fresh.pinned;
+      note.value.folderId = fresh.folderId;
+    }
+    const ed = editor.value;
+    if (ed && !ed.isFocused && !save.pending && fresh.content !== ed.getHTML()) {
+      ed.commands.setContent(fresh.content || "", { emitUpdate: false });
+    }
+  });
+});
+
+onBeforeUnmount(() => {
+  save.flush();
+  unlisten?.();
+  editor.value?.destroy();
+});
+
+const editedLabel = (ms: number) => {
+  const d = new Date(ms);
+  const today = d.toDateString() === new Date().toDateString();
+  return today
+    ? `Diedit ${d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`
+    : `Diedit ${d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}`;
+};
+</script>
+
+<template>
+  <section class="flex min-w-0 flex-1 flex-col">
+    <header
+      data-tauri-drag-region
+      class="flex h-12 shrink-0 items-center gap-1 pr-3 transition-[padding] duration-200"
+      :class="firstPane === 'editor' ? 'pl-[84px]' : 'pl-3'"
+    >
+      <PaneToggles />
+      <div data-tauri-drag-region class="ml-2 flex min-w-0 flex-1 items-center gap-1.5 text-[13px] text-neutral-500">
+        <template v-if="note">
+          <FolderIcon v-if="folderName" :size="13" class="shrink-0 opacity-70" />
+          <span v-if="folderName" class="truncate">{{ folderName }}</span>
+          <span v-if="folderName" class="opacity-40">/</span>
+          <span class="truncate text-neutral-700 dark:text-neutral-300">{{ note.title || "Tanpa judul" }}</span>
+        </template>
+      </div>
+
+      <template v-if="note">
+        <span class="mr-2 hidden shrink-0 text-[12px] text-neutral-400 tabular-nums lg:inline">{{ editedLabel(note.updatedAt) }}</span>
+        <select
+          :value="note.folderId ?? ''"
+          class="mr-1 h-7 max-w-36 cursor-default truncate rounded-md bg-transparent px-1.5 text-[12px] text-neutral-500 outline-none hover:bg-black/5 dark:hover:bg-white/10"
+          title="Pindahkan ke folder"
+          @change="changeFolder"
+        >
+          <option value="">Tanpa folder</option>
+          <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+        </select>
+        <button class="tb" :class="note.pinned && 'tb-on'" :title="note.pinned ? 'Lepas sematan' : 'Sematkan'" @click="togglePin">
+          <PinOff v-if="note.pinned" :size="15" />
+          <Pin v-else :size="15" />
+        </button>
+        <button class="tb" :class="note.sticky && 'tb-on'" :title="note.sticky ? 'Tutup sticky' : 'Tempel sebagai sticky di desktop'" @click="toggleSticky">
+          <StickyNote :size="15" />
+        </button>
+        <button
+          class="tb"
+          :class="confirmDelete ? 'w-auto! bg-red-500! px-2 text-white!' : 'hover:text-red-500!'"
+          :title="confirmDelete ? 'Klik lagi untuk menghapus' : 'Hapus catatan'"
+          @click="remove"
+        >
+          <template v-if="confirmDelete"><Check :size="14" /><span class="ml-1 text-[12px] font-medium">Hapus?</span></template>
+          <Trash v-else :size="15" />
+        </button>
+      </template>
+    </header>
+
+    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div class="note-editor mx-auto w-full max-w-[760px] px-16 pt-14">
+        <EditorContent :editor="editor" />
+        <template v-if="editor">
+          <BlockHandle :editor="editor" />
+          <EditorBubble ref="bubble" :editor="editor" />
+        </template>
+      </div>
+      <div class="min-h-40 flex-1 cursor-text" @click="focusEnd" />
+    </div>
+  </section>
+</template>
+
+<style scoped>
+@reference "../style.css";
+.tb {
+  @apply inline-flex size-7 shrink-0 cursor-default items-center justify-center rounded-md text-neutral-500 hover:bg-black/5 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-white;
+}
+.tb-on {
+  @apply text-amber-600 dark:text-amber-400;
+}
+</style>

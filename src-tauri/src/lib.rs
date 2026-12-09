@@ -1,0 +1,348 @@
+mod db;
+
+use db::{Folder, Note, NoteSummary, Scope};
+use rusqlite::Connection;
+use serde::Serialize;
+use std::sync::Mutex;
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
+};
+
+struct AppState {
+    db: Mutex<Connection>,
+}
+
+type CmdResult<T> = Result<T, String>;
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+const STICKY_PREFIX: &str = "sticky-";
+const STICKY_COLORS: [&str; 6] = ["yellow", "pink", "blue", "green", "purple", "orange"];
+
+/// Broadcast to every window so the list, editor and stickies stay in sync.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct NoteChanged {
+    id: String,
+    origin: String,
+    deleted: bool,
+}
+
+fn notify(app: &AppHandle, id: &str, origin: &str, deleted: bool) {
+    let _ = app.emit(
+        "note-changed",
+        NoteChanged { id: id.to_string(), origin: origin.to_string(), deleted },
+    );
+}
+
+fn notify_folders(app: &AppHandle) {
+    let _ = app.emit("folders-changed", ());
+}
+
+// ---------- sticky windows ----------
+
+fn open_sticky_window(app: &AppHandle, id: &str) -> CmdResult<()> {
+    let label = format!("{STICKY_PREFIX}{id}");
+    if let Some(win) = app.get_webview_window(&label) {
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    let bounds = {
+        let state = app.state::<AppState>();
+        let conn = state.db.lock().map_err(err)?;
+        db::sticky_bounds(&conn, id).map_err(err)?
+    };
+
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
+        .title("Sticky")
+        .inner_size(bounds.w, bounds.h)
+        .min_inner_size(280.0, 220.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(true);
+    if let (Some(x), Some(y)) = (bounds.x, bounds.y) {
+        builder = builder.position(x, y);
+    }
+    let win = builder.build().map_err(err)?;
+
+    // Remember where the user puts and how they size each sticky.
+    let handle = app.clone();
+    let note_id = id.to_string();
+    let label_for_events = label.clone();
+    win.on_window_event(move |event| {
+        let Some(w) = handle.get_webview_window(&label_for_events) else { return };
+        let scale = w.scale_factor().unwrap_or(1.0);
+        let state = handle.state::<AppState>();
+        let Ok(conn) = state.db.lock() else { return };
+        match event {
+            WindowEvent::Moved(p) => {
+                let p = p.to_logical::<f64>(scale);
+                let _ = db::save_sticky_position(&conn, &note_id, p.x, p.y);
+            }
+            WindowEvent::Resized(s) => {
+                let s = s.to_logical::<f64>(scale);
+                if s.width > 0.0 && s.height > 0.0 {
+                    let _ = db::save_sticky_size(&conn, &note_id, s.width, s.height);
+                }
+            }
+            _ => {}
+        }
+    });
+    Ok(())
+}
+
+fn close_sticky_window(app: &AppHandle, id: &str) {
+    if let Some(win) = app.get_webview_window(&format!("{STICKY_PREFIX}{id}")) {
+        let _ = win.destroy();
+    }
+}
+
+// ---------- commands: notes ----------
+
+#[tauri::command]
+fn list_notes(state: State<AppState>, scope: String, query: Option<String>) -> CmdResult<Vec<NoteSummary>> {
+    let scope = match scope.as_str() {
+        "all" => Scope::All,
+        "stickies" => Scope::Stickies,
+        id => Scope::Folder(id.to_string()),
+    };
+    let conn = state.db.lock().map_err(err)?;
+    db::list_notes(&conn, &scope, query.as_deref()).map_err(err)
+}
+
+#[tauri::command]
+fn get_note(state: State<AppState>, id: String) -> CmdResult<Option<Note>> {
+    let conn = state.db.lock().map_err(err)?;
+    db::get_note(&conn, &id).map_err(err)
+}
+
+#[tauri::command]
+fn create_note(app: AppHandle, window: Window, state: State<AppState>, folder_id: Option<String>) -> CmdResult<Note> {
+    let note = {
+        let conn = state.db.lock().map_err(err)?;
+        let id = db::create_note(&conn, folder_id.as_deref(), false).map_err(err)?;
+        db::get_note(&conn, &id).map_err(err)?.ok_or("note vanished")?
+    };
+    notify(&app, &note.id, window.label(), false);
+    notify_folders(&app);
+    Ok(note)
+}
+
+#[tauri::command]
+fn update_note(
+    app: AppHandle,
+    window: Window,
+    state: State<AppState>,
+    id: String,
+    title: String,
+    content: String,
+    plain: String,
+) -> CmdResult<Option<NoteSummary>> {
+    let summary = {
+        let conn = state.db.lock().map_err(err)?;
+        db::update_note(&conn, &id, &title, &content, &plain).map_err(err)?;
+        db::get_summary(&conn, &id).map_err(err)?
+    };
+    notify(&app, &id, window.label(), false);
+    Ok(summary)
+}
+
+#[tauri::command]
+fn delete_note(app: AppHandle, window: Window, state: State<AppState>, id: String) -> CmdResult<()> {
+    {
+        let conn = state.db.lock().map_err(err)?;
+        db::delete_note(&conn, &id).map_err(err)?;
+    }
+    close_sticky_window(&app, &id);
+    notify(&app, &id, window.label(), true);
+    notify_folders(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_pinned(app: AppHandle, window: Window, state: State<AppState>, id: String, pinned: bool) -> CmdResult<()> {
+    {
+        let conn = state.db.lock().map_err(err)?;
+        db::set_flag(&conn, &id, "pinned", pinned).map_err(err)?;
+    }
+    notify(&app, &id, window.label(), false);
+    Ok(())
+}
+
+#[tauri::command]
+fn move_note(app: AppHandle, window: Window, state: State<AppState>, id: String, folder_id: Option<String>) -> CmdResult<()> {
+    {
+        let conn = state.db.lock().map_err(err)?;
+        db::move_note(&conn, &id, folder_id.as_deref()).map_err(err)?;
+    }
+    notify(&app, &id, window.label(), false);
+    notify_folders(&app);
+    Ok(())
+}
+
+// ---------- commands: stickies ----------
+
+#[tauri::command]
+async fn set_sticky(app: AppHandle, window: Window, state: State<'_, AppState>, id: String, sticky: bool) -> CmdResult<()> {
+    {
+        let conn = state.db.lock().map_err(err)?;
+        db::set_flag(&conn, &id, "sticky", sticky).map_err(err)?;
+    }
+    if sticky {
+        open_sticky_window(&app, &id)?;
+    } else {
+        close_sticky_window(&app, &id);
+    }
+    notify(&app, &id, window.label(), false);
+    Ok(())
+}
+
+#[tauri::command]
+async fn new_sticky(app: AppHandle, window: Window, state: State<'_, AppState>) -> CmdResult<String> {
+    let id = {
+        let conn = state.db.lock().map_err(err)?;
+        db::create_note(&conn, None, true).map_err(err)?
+    };
+    open_sticky_window(&app, &id)?;
+    notify(&app, &id, window.label(), false);
+    Ok(id)
+}
+
+#[tauri::command]
+fn set_sticky_color(app: AppHandle, window: Window, state: State<AppState>, id: String, color: String) -> CmdResult<()> {
+    if !STICKY_COLORS.contains(&color.as_str()) {
+        return Err(format!("unknown sticky color: {color}"));
+    }
+    {
+        let conn = state.db.lock().map_err(err)?;
+        db::set_sticky_color(&conn, &id, &color).map_err(err)?;
+    }
+    notify(&app, &id, window.label(), false);
+    Ok(())
+}
+
+#[tauri::command]
+async fn show_main(app: AppHandle, note_id: Option<String>) -> CmdResult<()> {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    if let Some(id) = note_id {
+        let _ = app.emit_to("main", "open-note", id);
+    }
+    Ok(())
+}
+
+// ---------- commands: folders ----------
+
+#[tauri::command]
+fn list_folders(state: State<AppState>) -> CmdResult<Vec<Folder>> {
+    let conn = state.db.lock().map_err(err)?;
+    db::list_folders(&conn).map_err(err)
+}
+
+#[tauri::command]
+fn create_folder(app: AppHandle, state: State<AppState>, name: String) -> CmdResult<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("folder name is empty".into());
+    }
+    let id = {
+        let conn = state.db.lock().map_err(err)?;
+        db::create_folder(&conn, name).map_err(err)?
+    };
+    notify_folders(&app);
+    Ok(id)
+}
+
+#[tauri::command]
+fn rename_folder(app: AppHandle, state: State<AppState>, id: String, name: String) -> CmdResult<()> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("folder name is empty".into());
+    }
+    {
+        let conn = state.db.lock().map_err(err)?;
+        db::rename_folder(&conn, &id, name).map_err(err)?;
+    }
+    notify_folders(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_folder(app: AppHandle, state: State<AppState>, id: String) -> CmdResult<()> {
+    {
+        let conn = state.db.lock().map_err(err)?;
+        db::delete_folder(&conn, &id).map_err(err)?;
+    }
+    notify_folders(&app);
+    let _ = app.emit("note-changed", NoteChanged { id: String::new(), origin: String::new(), deleted: false });
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let conn = db::open(&dir.join("catatan.db"))?;
+            let stickies = db::open_sticky_ids(&conn)?;
+            app.manage(AppState { db: Mutex::new(conn) });
+
+            let handle = app.handle().clone();
+            for id in stickies {
+                let _ = open_sticky_window(&handle, &id);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window hides it, so stickies keep the app alive
+            // and clicking the Dock icon brings the main window back.
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_notes,
+            get_note,
+            create_note,
+            update_note,
+            delete_note,
+            set_pinned,
+            move_note,
+            set_sticky,
+            new_sticky,
+            set_sticky_color,
+            show_main,
+            list_folders,
+            create_folder,
+            rename_folder,
+            delete_folder,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Catatan");
+
+    app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = event {
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.show();
+                let _ = main.set_focus();
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, event);
+    });
+}

@@ -1,0 +1,211 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+
+  --color-accent: oklch(0.76 0.15 75);
+  --color-accent-strong: oklch(0.66 0.16 65);
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  @apply bg-white font-sans text-[13px] text-neutral-900 antialiased select-none dark:bg-neutral-900 dark:text-neutral-100;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Editor surface */
+.tiptap {
+  @apply min-h-full outline-none select-text;
+}
+.tiptap :first-child {
+  margin-top: 0;
+}
+.tiptap p.is-editor-empty:first-child::before,
+.tiptap .is-empty::before {
+  content: attr(data-placeholder);
+  @apply pointer-events-none float-left h-0 text-neutral-400 dark:text-neutral-500;
+}
+.tiptap mark {
+  @apply rounded-sm bg-accent/40 px-0.5 text-inherit;
+}
+.tiptap ul[data-type="taskList"] {
+  @apply list-none pl-0;
+}
+.tiptap ul[data-type="taskList"] li {
+  @apply my-1 flex items-start gap-2;
+}
+.tiptap ul[data-type="taskList"] li > label {
+  @apply mt-[0.3em] shrink-0;
+}
+.tiptap ul[data-type="taskList"] li > label input {
+  @apply size-4 cursor-pointer accent-amber-500;
+}
+.tiptap ul[data-type="taskList"] li > div {
+  @apply flex-1;
+}
+.tiptap ul[data-type="taskList"] li > div > p {
+  @apply my-0;
+}
+.tiptap ul[data-type="taskList"] li[data-checked="true"] > div {
+  @apply text-neutral-400 line-through;
+}
+
+/* ---------- Blocks shared by every editor ---------- */
+.tiptap .callout {
+  @apply my-1.5 flex gap-3 rounded-lg bg-black/[0.035] px-4 py-3 dark:bg-white/[0.06];
+}
+.tiptap .callout::before {
+  content: "💡";
+  @apply shrink-0 leading-[1.6];
+}
+.tiptap .callout > * {
+  @apply min-w-0;
+}
+.tiptap .callout > p {
+  @apply my-0 flex-1;
+}
+.tiptap .toggle {
+  @apply my-0.5 flex items-start gap-1;
+}
+.tiptap .toggle > button {
+  @apply mt-[0.2em] grid size-6 shrink-0 cursor-pointer place-items-center rounded text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10;
+}
+.tiptap .toggle > button::before {
+  content: "";
+  border-left: 6px solid currentColor;
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+  transition: transform 120ms;
+}
+.tiptap .toggle.is-open > button::before {
+  transform: rotate(90deg);
+}
+.tiptap .toggle > div {
+  @apply min-w-0 flex-1;
+}
+.tiptap .toggle summary {
+  @apply list-none font-medium;
+}
+.tiptap .toggle summary::-webkit-details-marker {
+  display: none;
+}
+.tiptap [data-type="detailsContent"] > :first-child {
+  margin-top: 0.15em;
+}
+
+/* ---------- Block editor (main window) ---------- */
+.note-editor .block-doc {
+  @apply text-[16px] leading-[1.65] text-neutral-800 dark:text-neutral-200;
+}
+.note-editor .block-doc > * + * {
+  margin-top: 0.3em;
+}
+/* The first line is the page title. */
+.note-editor .block-doc > :first-child {
+  @apply mb-3 text-[2.4rem] leading-[1.2] font-bold tracking-tight text-neutral-900 dark:text-white;
+}
+.note-editor .block-doc p {
+  @apply my-0.5;
+}
+.note-editor .block-doc h1 {
+  @apply mt-7 mb-1 text-[1.85rem] leading-tight font-bold tracking-tight;
+}
+.note-editor .block-doc h2 {
+  @apply mt-5 mb-0.5 text-[1.45rem] leading-snug font-semibold tracking-tight;
+}
+.note-editor .block-doc h3 {
+  @apply mt-4 text-[1.2rem] leading-snug font-semibold;
+}
+.note-editor .block-doc ul:not([data-type="taskList"]) {
+  @apply list-disc pl-6;
+}
+.note-editor .block-doc ol {
+  @apply list-decimal pl-6;
+}
+.note-editor .block-doc li {
+  @apply my-0.5 pl-1;
+}
+.note-editor .block-doc li > p {
+  @apply my-0;
+}
+.note-editor .block-doc blockquote {
+  @apply my-2 border-l-[3px] border-neutral-800 pl-4 text-[1.05em] dark:border-neutral-300;
+}
+.note-editor .block-doc pre {
+  @apply my-2 overflow-x-auto rounded-lg bg-neutral-100 px-5 py-4 font-mono text-[13.5px] leading-relaxed text-neutral-800 dark:bg-white/[0.06] dark:text-neutral-200;
+}
+.note-editor .block-doc :not(pre) > code {
+  @apply rounded bg-black/[0.06] px-1 py-0.5 font-mono text-[0.86em] text-red-600 dark:bg-white/10 dark:text-red-400;
+}
+.note-editor .block-doc a {
+  @apply cursor-pointer text-neutral-800 underline decoration-neutral-300 underline-offset-[3px] hover:decoration-neutral-600 dark:text-neutral-200 dark:decoration-neutral-600;
+}
+.note-editor .block-doc hr {
+  @apply my-4 border-black/10 dark:border-white/10;
+}
+.note-editor .block-doc hr.ProseMirror-selectednode {
+  @apply border-sky-400;
+}
+.note-editor .block-doc .ProseMirror-selectednode:not(hr) {
+  @apply rounded-md bg-sky-400/15 outline-none;
+}
+.note-editor .block-doc ::selection {
+  @apply bg-sky-400/25;
+}
+.note-editor .block-doc .is-empty::before {
+  @apply text-neutral-400/80 dark:text-neutral-500;
+}
+
+/* Drag handle sits in the left gutter */
+.block-handle {
+  @apply transition-opacity duration-150;
+}
+.block-handle[data-dragging="true"],
+.ProseMirror.dragging .block-handle {
+  @apply opacity-0;
+}
+
+/* ---------- Sticky notes ---------- */
+html.is-sticky,
+html.is-sticky body {
+  background: transparent !important;
+}
+
+/* Sticky = the same block editor, scaled for a small floating window. */
+.note-editor.compact .block-doc {
+  @apply text-[14.5px] leading-[1.6];
+}
+.note-editor.compact .block-doc > :first-child {
+  @apply mb-1.5 text-[1.35rem] leading-snug;
+}
+.note-editor.compact .block-doc h1 {
+  @apply mt-4 text-[1.3rem];
+}
+.note-editor.compact .block-doc h2 {
+  @apply mt-3 text-[1.15rem];
+}
+.note-editor.compact .block-doc h3 {
+  @apply mt-2.5 text-[1.05rem];
+}
+.note-editor.compact .block-doc pre {
+  @apply px-3.5 py-2.5 text-[12.5px];
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-black/15 dark:bg-white/15;
+}
+.sticky-editor .tiptap ul[data-type="taskList"] li[data-checked="true"] > div {
+  color: color-mix(in oklch, var(--ink) 45%, transparent);
+}
