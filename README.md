@@ -10,6 +10,16 @@ A fast, private notes app for macOS, built with [Tauri 2](https://tauri.app) (Ru
 - Private notes encrypted with AES-256-GCM; unlock with Touch ID (Mac password fallback) or an optional PIN
 - Light, dark or system theme; collapsible sidebar and note list
 
+## Install
+
+Download `MaNotes_<version>_aarch64.dmg` from [Releases](https://github.com/hasandotprayoga/manotes/releases/latest), open it and drag **MaNotes** to Applications. Requires macOS 12+ on Apple Silicon.
+
+The app is not signed with an Apple Developer ID yet, so macOS blocks the first launch. Either right-click the app → **Open**, or run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/MaNotes.app
+```
+
 ## Development
 
 ```sh
